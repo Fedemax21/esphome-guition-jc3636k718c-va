@@ -2949,6 +2949,72 @@ image:
   - id: img_ss35
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan35.png"
     type: RGB565
+  - id: img_ss36
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan36.png"
+    type: RGB565
+  - id: img_ss37
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan37.png"
+    type: RGB565
+  - id: img_ss38
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan38.png"
+    type: RGB565
+  - id: img_ss39
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan39.png"
+    type: RGB565
+  - id: img_ss40
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan40.png"
+    type: RGB565
+  - id: img_ss41
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan41.png"
+    type: RGB565
+  - id: img_ss42
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan42.png"
+    type: RGB565
+  - id: img_ss43
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan43.png"
+    type: RGB565
+  - id: img_ss44
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan44.png"
+    type: RGB565
+  - id: img_ss45
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan45.png"
+    type: RGB565
+  - id: img_ss46
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan46.png"
+    type: RGB565
+  - id: img_ss47
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan47.png"
+    type: RGB565
+  - id: img_ss48
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan48.png"
+    type: RGB565
+  - id: img_ss49
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan49.png"
+    type: RGB565
+  - id: img_ss50
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan50.png"
+    type: RGB565
+  - id: img_ss51
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan51.png"
+    type: RGB565
+  - id: img_ss52
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan52.png"
+    type: RGB565
+  - id: img_ss53
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan53.png"
+    type: RGB565
+  - id: img_ss54
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan54.png"
+    type: RGB565
+  - id: img_ss55
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan55.png"
+    type: RGB565
+  - id: img_ss56
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan56.png"
+    type: RGB565
+  - id: img_ss57
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan57.png"
+    type: RGB565
 
 lvgl:
   # A <25% buffer lands in FAST internal RAM (instead of slow PSRAM at the default 100%)
@@ -3096,13 +3162,13 @@ lvgl:
       - animimg:
           id: ss_anim
           align: CENTER
-          width: 220
-          height: 220
+          width: 170
+          height: 170
           duration: 5800ms
           repeat_count: 65535
           auto_start: false
           hidden: true
-          src: [ img_ss0, img_ss1, img_ss2, img_ss3, img_ss4, img_ss5, img_ss6, img_ss7, img_ss8, img_ss9, img_ss10, img_ss11, img_ss12, img_ss13, img_ss14, img_ss15, img_ss16, img_ss17, img_ss18, img_ss19, img_ss20, img_ss21, img_ss22, img_ss23, img_ss24, img_ss25, img_ss26, img_ss27, img_ss28, img_ss29, img_ss30, img_ss31, img_ss32, img_ss33, img_ss34, img_ss35 ]
+          src: [ img_ss0, img_ss1, img_ss2, img_ss3, img_ss4, img_ss5, img_ss6, img_ss7, img_ss8, img_ss9, img_ss10, img_ss11, img_ss12, img_ss13, img_ss14, img_ss15, img_ss16, img_ss17, img_ss18, img_ss19, img_ss20, img_ss21, img_ss22, img_ss23, img_ss24, img_ss25, img_ss26, img_ss27, img_ss28, img_ss29, img_ss30, img_ss31, img_ss32, img_ss33, img_ss34, img_ss35, img_ss36, img_ss37, img_ss38, img_ss39, img_ss40, img_ss41, img_ss42, img_ss43, img_ss44, img_ss45, img_ss46, img_ss47, img_ss48, img_ss49, img_ss50, img_ss51, img_ss52, img_ss53, img_ss54, img_ss55, img_ss56, img_ss57 ]
   pages:
     # --- Home page: clock + Assistant status ---
     # --- Boot splash: typewriter "HELLO!" then fade to the clock (driven by the 150ms interval) ---
