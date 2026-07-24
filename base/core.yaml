@@ -3164,7 +3164,7 @@ lvgl:
           align: CENTER
           width: 260
           height: 260
-          duration: 100ms
+          duration: 5800ms
           repeat_count: 65535
           auto_start: false
           hidden: true
