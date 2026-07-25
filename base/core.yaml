@@ -130,6 +130,10 @@ esphome:
             id(g_tile2_glyph) = ic("${tile2_icon}");
             id(g_tile3_glyph) = ic("${tile3_icon}");
             id(g_tile4_glyph) = ic("${tile4_icon}");
+            id(g_tile5_glyph) = ic("${tile5_icon}");
+            id(g_tile6_glyph) = ic("${tile6_icon}");
+            id(g_tile7_glyph) = ic("${tile7_icon}");
+            id(g_tile8_glyph) = ic("${tile8_icon}");
     - priority: 595
       then:
         - lambda: 'id(g_set_labels) += "\nSystem"; id(g_set_items)[id(g_set_n)++] = 15;'   # always last
@@ -678,12 +682,19 @@ globals:
   - id: g_present        # which screens registered (by base id); carousel is built from screen_order
     type: bool[16]
     restore_value: no
-  - id: g_ctl_sel        # selected CONTROLS tile (-1 = none, 0-3) - knob edits its hue while selected
+  - id: g_ctl_sel        # selected CONTROLS tile slot (-1 = none, 0-3 - relative to the current g_ctl_page)
     type: int
     restore_value: no
     initial_value: '-1'
-  - id: g_ctl_hue        # per-tile hue (0-359), local edit buffer; committed to HA debounced
-    type: float[4]
+  - id: g_ctl_page       # which CONTROLS sub-page is showing (0 or 1 - 4 tiles each, swipe left/right to switch)
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: g_ctl_hue        # per-tile (global index 0-7) hue (0-359), local edit buffer; committed to HA debounced
+    type: float[8]
+    restore_value: no
+  - id: g_ctl_pos        # per-tile (global index 0-7) cover position (0-100), local edit buffer; committed to HA debounced
+    type: float[8]
     restore_value: no
   - id: g_ctl_pending    # true = a hue edit hasn't been sent to HA yet
     type: bool
@@ -711,6 +722,18 @@ globals:
     type: std::string
     restore_value: no
   - id: g_tile4_glyph
+    type: std::string
+    restore_value: no
+  - id: g_tile5_glyph
+    type: std::string
+    restore_value: no
+  - id: g_tile6_glyph
+    type: std::string
+    restore_value: no
+  - id: g_tile7_glyph
+    type: std::string
+    restore_value: no
+  - id: g_tile8_glyph
     type: std::string
     restore_value: no
   - id: g_wgrp_labels    # Widgets submenu: group names, appended by each screen package at boot
@@ -870,8 +893,9 @@ script:
       - lvgl.widget.hide: ss_anim
       - lvgl.widget.hide: ss_bg
       - lambda: 'id(g_ss_active) = false;'
-  # CONTROLS tile selection/hue: redraws the 4 tile borders - selected tile's border shows its
-  # live (uncommitted) hue at full colour, the rest stay at the default dim border.
+  # CONTROLS tiles (2 sub-pages of 4 - swipe left/right to switch): redraws all 4 visible tiles'
+  # icon, name/%, and border for the current g_ctl_page - selected tile's border shows its live
+  # (uncommitted) hue/cover-position colour, the rest stay at the default dim border.
   - id: ctl_render
     then:
       - lambda: |-
@@ -886,22 +910,37 @@ script:
             else { r=c; g=0; b=x; }
             return ((uint32_t)(r*255)<<16) | ((uint32_t)(g*255)<<8) | (uint32_t)(b*255);
           };
-          lv_obj_t* tiles[4] = { id(tile1), id(tile2), id(tile3), id(tile4) };
+          static const char* NAME[8] = { "${tile1_name}", "${tile2_name}", "${tile3_name}", "${tile4_name}", "${tile5_name}", "${tile6_name}", "${tile7_name}", "${tile8_name}" };
+          std::string ICON[8] = { id(g_tile1_glyph), id(g_tile2_glyph), id(g_tile3_glyph), id(g_tile4_glyph), id(g_tile5_glyph), id(g_tile6_glyph), id(g_tile7_glyph), id(g_tile8_glyph) };
+          lv_obj_t* tiles[4]     = { id(tile1),     id(tile2),     id(tile3),     id(tile4) };
+          lv_obj_t* tiles_ic[4]  = { id(tile1_ic),  id(tile2_ic),  id(tile3_ic),  id(tile4_ic) };
+          lv_obj_t* tiles_lbl[4] = { id(tile1_lbl), id(tile2_lbl), id(tile3_lbl), id(tile4_lbl) };
+          int base = id(g_ctl_page) * 4;
           for (int i = 0; i < 4; i++) {
+            int gi = base + i;
             bool sel = (id(g_ctl_sel) == i);
-            uint32_t col = sel ? hue2rgb(id(g_ctl_hue)[i]) : 0x2A303CU;
+            bool is_cover = (gi >= 1 && gi <= 3);   // page0 tile2-4 = the 3 cortinas
+            uint32_t col = !sel ? 0x2A303CU : is_cover ? 0x5FF0D9U : hue2rgb(id(g_ctl_hue)[gi]);
             lv_obj_set_style_border_color(tiles[i], lv_color_hex(col), LV_PART_MAIN);
             lv_obj_set_style_border_width(tiles[i], sel ? 4 : 2, LV_PART_MAIN);
+            lv_label_set_text(tiles_ic[i], ICON[gi].c_str());
+            if (sel && is_cover) {
+              char b[24]; snprintf(b, sizeof(b), "%s %d%%", NAME[gi], (int) id(g_ctl_pos)[gi]);
+              lv_label_set_text(tiles_lbl[i], b);
+            } else {
+              lv_label_set_text(tiles_lbl[i], NAME[gi]);
+            }
           }
-  # CONTROLS tile hue: sends the selected tile's edited hue to HA, ~500ms after the last knob tick.
-  # (uses script.set_light_hue - a HA-side bridge script - since ESPHome can't send a list value
-  # like hs_color directly through homeassistant.action)
+  # CONTROLS tile commit: sends the selected tile's edited hue/position to HA, ~500ms after the
+  # last knob tick. gi (global index 0-7) = g_ctl_page*4 + g_ctl_sel; gi 1-3 (page0 tile2-4) are
+  # the 3 cortinas (position), the rest are lights (hue). Uses script.set_light_hue (a HA-side
+  # bridge script) for hue since ESPHome can't send a list value like hs_color directly.
   - id: ctl_commit
     mode: restart
     then:
       - delay: 500ms
       - if:
-          condition: { lambda: 'return id(g_ctl_sel) == 0;' }
+          condition: { lambda: 'return id(g_ctl_page) == 0 && id(g_ctl_sel) == 0;' }
           then:
             - homeassistant.action:
                 action: script.set_light_hue
@@ -909,7 +948,7 @@ script:
                   entity_id: "${tile1_entity}"
                   hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[0]);'
       - if:
-          condition: { lambda: 'return id(g_ctl_sel) == 1;' }
+          condition: { lambda: 'return id(g_ctl_page) == 0 && id(g_ctl_sel) == 1;' }
           then:
             - homeassistant.action:
                 action: script.set_light_hue
@@ -917,21 +956,53 @@ script:
                   entity_id: "${tile2_entity}"
                   hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[1]);'
       - if:
-          condition: { lambda: 'return id(g_ctl_sel) == 2;' }
+          condition: { lambda: 'return id(g_ctl_page) == 0 && id(g_ctl_sel) == 2;' }
           then:
             - homeassistant.action:
-                action: script.set_light_hue
+                action: cover.set_cover_position
                 data:
                   entity_id: "${tile3_entity}"
-                  hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[2]);'
+                  position: !lambda 'return std::to_string((int) id(g_ctl_pos)[2]);'
       - if:
-          condition: { lambda: 'return id(g_ctl_sel) == 3;' }
+          condition: { lambda: 'return id(g_ctl_page) == 0 && id(g_ctl_sel) == 3;' }
+          then:
+            - homeassistant.action:
+                action: cover.set_cover_position
+                data:
+                  entity_id: "${tile4_entity}"
+                  position: !lambda 'return std::to_string((int) id(g_ctl_pos)[3]);'
+      - if:
+          condition: { lambda: 'return id(g_ctl_page) == 1 && id(g_ctl_sel) == 0;' }
           then:
             - homeassistant.action:
                 action: script.set_light_hue
                 data:
-                  entity_id: "${tile4_entity}"
-                  hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[3]);'
+                  entity_id: "${tile5_entity}"
+                  hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[4]);'
+      - if:
+          condition: { lambda: 'return id(g_ctl_page) == 1 && id(g_ctl_sel) == 1;' }
+          then:
+            - homeassistant.action:
+                action: script.set_light_hue
+                data:
+                  entity_id: "${tile6_entity}"
+                  hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[5]);'
+      - if:
+          condition: { lambda: 'return id(g_ctl_page) == 1 && id(g_ctl_sel) == 2;' }
+          then:
+            - homeassistant.action:
+                action: script.set_light_hue
+                data:
+                  entity_id: "${tile7_entity}"
+                  hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[6]);'
+      - if:
+          condition: { lambda: 'return id(g_ctl_page) == 1 && id(g_ctl_sel) == 3;' }
+          then:
+            - homeassistant.action:
+                action: script.set_light_hue
+                data:
+                  entity_id: "${tile8_entity}"
+                  hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[7]);'
       - lambda: 'id(g_ctl_pending) = false;'
   # Assistant overlay (dim + frame + text) - always on top
   # Draws the menu/timer/alarm overlay per g_mode (hidden in normal mode and during VA)
@@ -1533,10 +1604,16 @@ binary_sensor:
                                                     condition: { lambda: 'return id(g_mode) == 10 && id(g_ctl_sel) >= 0;' }
                                                     then:
                                                       - lambda: |-
-                                                          int s = id(g_ctl_sel);
-                                                          float h = id(g_ctl_hue)[s] - 6.0f;
-                                                          if (h < 0) h += 360.0f;
-                                                          id(g_ctl_hue)[s] = h;
+                                                          int gi = id(g_ctl_page) * 4 + id(g_ctl_sel);
+                                                          if (gi >= 1 && gi <= 3) {   // the 3 cortinas: knob edits position, 5%/click
+                                                            float p = id(g_ctl_pos)[gi] - 5.0f;
+                                                            if (p < 0) p = 0;
+                                                            id(g_ctl_pos)[gi] = p;
+                                                          } else {
+                                                            float h = id(g_ctl_hue)[gi] - 6.0f;
+                                                            if (h < 0) h += 360.0f;
+                                                            id(g_ctl_hue)[gi] = h;
+                                                          }
                                                           id(g_ctl_pending) = true;
                                                       - script.execute: ctl_render
                                                       - script.execute: ctl_commit
@@ -1619,10 +1696,16 @@ binary_sensor:
                                                     condition: { lambda: 'return id(g_mode) == 10 && id(g_ctl_sel) >= 0;' }
                                                     then:
                                                       - lambda: |-
-                                                          int s = id(g_ctl_sel);
-                                                          float h = id(g_ctl_hue)[s] + 6.0f;
-                                                          if (h >= 360.0f) h -= 360.0f;
-                                                          id(g_ctl_hue)[s] = h;
+                                                          int gi = id(g_ctl_page) * 4 + id(g_ctl_sel);
+                                                          if (gi >= 1 && gi <= 3) {   // the 3 cortinas: knob edits position, 5%/click
+                                                            float p = id(g_ctl_pos)[gi] + 5.0f;
+                                                            if (p > 100) p = 100;
+                                                            id(g_ctl_pos)[gi] = p;
+                                                          } else {
+                                                            float h = id(g_ctl_hue)[gi] + 6.0f;
+                                                            if (h >= 360.0f) h -= 360.0f;
+                                                            id(g_ctl_hue)[gi] = h;
+                                                          }
                                                           id(g_ctl_pending) = true;
                                                       - script.execute: ctl_render
                                                       - script.execute: ctl_commit
@@ -1827,7 +1910,7 @@ touchscreen:
               condition:
                 lambda: 'return id(g_gesture) == 4;'
               then:
-                - lambda: 'id(g_mode) = 10; id(g_ctl_sel) = -1;'
+                - lambda: 'id(g_mode) = 10; id(g_ctl_sel) = -1; id(g_ctl_page) = 0;'
                 - script.execute: ui_render
                 - script.execute: ctl_render
           - if:   # swipe down -> settings (list)
@@ -1912,7 +1995,7 @@ touchscreen:
                 lambda: 'return id(g_gesture) == 0 || id(g_gesture) == 1 || id(g_gesture) == 3;'
               then:
                 - script.execute: alarm_stop
-    # === CONTROLS (tiles) === tap=tile buttons; swipe ↓/→/hold = back
+    # === CONTROLS (tiles) === tap=tile buttons; swipe ↓/hold = back; swipe ←/→ = switch sub-page
     - if:
         condition:
           lambda: 'return id(g_mode0) == 10;'
@@ -1922,12 +2005,23 @@ touchscreen:
               then:
                 - lambda: 'id(g_exit_anim) = 1; id(g_mode) = 0;'
                 - script.execute: ui_render
-          - if:   # back (right swipe) -> close "to the right". NOTE: hold is NOT back here -
-                  # hold on a tile toggles it (see the tile buttons' on_long_press).
+          - if:   # swipe ← -> next CONTROLS sub-page (if there is one)
+              condition: { lambda: 'return id(g_gesture) == 2 && id(g_ctl_page) < 1;' }
+              then:
+                - lambda: 'id(g_ctl_page)++; id(g_ctl_sel) = -1;'
+                - script.execute: ctl_render
+          - if:   # swipe → -> previous CONTROLS sub-page, or close "to the right" if already on the first.
+                  # NOTE: hold is NOT back here - hold on a tile toggles it (see the tile buttons' on_long_press).
               condition: { lambda: 'return id(g_gesture) == 3;' }
               then:
-                - lambda: 'id(g_exit_anim) = 0; id(g_mode) = 0;'
-                - script.execute: ui_render
+                - if:
+                    condition: { lambda: 'return id(g_ctl_page) > 0;' }
+                    then:
+                      - lambda: 'id(g_ctl_page)--; id(g_ctl_sel) = -1;'
+                      - script.execute: ctl_render
+                    else:
+                      - lambda: 'id(g_exit_anim) = 0; id(g_mode) = 0;'
+                      - script.execute: ui_render
     # === SETTINGS (list) === knob=scroll; tap=enter; right/hold=back
     - if:
         condition:
@@ -3483,7 +3577,10 @@ lvgl:
               - lambda: 'id(g_ctl_sel) = 0;'
               - script.execute: ctl_render
             on_long_press:
-              - homeassistant.action: { action: homeassistant.toggle, data: { entity_id: "${tile1_entity}" } }
+              - if:
+                  condition: { lambda: 'return id(g_ctl_page) == 0;' }
+                  then: [ homeassistant.action: { action: homeassistant.toggle, data: { entity_id: "${tile1_entity}" } } ]
+                  else: [ homeassistant.action: { action: homeassistant.toggle, data: { entity_id: "${tile5_entity}" } } ]
             widgets:
               - label: { id: tile1_ic, align: CENTER, y: -16, text: "", text_font: icons34, text_color: 0x707A8A }
               - label: { id: tile1_lbl, align: CENTER, y: 26, width: 100, long_mode: wrap, text_align: CENTER, text: "${tile1_name}", text_font: font_artist, text_color: 0x9AA3B0, text_letter_space: 2 }
@@ -3507,7 +3604,10 @@ lvgl:
               - lambda: 'id(g_ctl_sel) = 1;'
               - script.execute: ctl_render
             on_long_press:
-              - homeassistant.action: { action: homeassistant.toggle, data: { entity_id: "${tile2_entity}" } }
+              - if:
+                  condition: { lambda: 'return id(g_ctl_page) == 0;' }
+                  then: [ homeassistant.action: { action: homeassistant.toggle, data: { entity_id: "${tile2_entity}" } } ]
+                  else: [ homeassistant.action: { action: homeassistant.toggle, data: { entity_id: "${tile6_entity}" } } ]
             widgets:
               - label: { id: tile2_ic, align: CENTER, y: -16, text: "", text_font: icons34, text_color: 0x707A8A }
               - label: { id: tile2_lbl, align: CENTER, y: 26, width: 100, long_mode: wrap, text_align: CENTER, text: "${tile2_name}", text_font: font_artist, text_color: 0x9AA3B0, text_letter_space: 2 }
@@ -3531,7 +3631,10 @@ lvgl:
               - lambda: 'id(g_ctl_sel) = 2;'
               - script.execute: ctl_render
             on_long_press:
-              - homeassistant.action: { action: homeassistant.toggle, data: { entity_id: "${tile3_entity}" } }
+              - if:
+                  condition: { lambda: 'return id(g_ctl_page) == 0;' }
+                  then: [ homeassistant.action: { action: homeassistant.toggle, data: { entity_id: "${tile3_entity}" } } ]
+                  else: [ homeassistant.action: { action: homeassistant.toggle, data: { entity_id: "${tile7_entity}" } } ]
             widgets:
               - label: { id: tile3_ic, align: CENTER, y: -16, text: "", text_font: icons34, text_color: 0x707A8A }
               - label: { id: tile3_lbl, align: CENTER, y: 26, width: 100, long_mode: wrap, text_align: CENTER, text: "${tile3_name}", text_font: font_artist, text_color: 0x9AA3B0, text_letter_space: 2 }
@@ -3555,7 +3658,10 @@ lvgl:
               - lambda: 'id(g_ctl_sel) = 3;'
               - script.execute: ctl_render
             on_long_press:
-              - homeassistant.action: { action: homeassistant.toggle, data: { entity_id: "${tile4_entity}" } }
+              - if:
+                  condition: { lambda: 'return id(g_ctl_page) == 0;' }
+                  then: [ homeassistant.action: { action: homeassistant.toggle, data: { entity_id: "${tile4_entity}" } } ]
+                  else: [ homeassistant.action: { action: homeassistant.toggle, data: { entity_id: "${tile8_entity}" } } ]
             widgets:
               - label: { id: tile4_ic, align: CENTER, y: -16, text: "", text_font: icons34, text_color: 0x707A8A }
               - label: { id: tile4_lbl, align: CENTER, y: 26, width: 100, long_mode: wrap, text_align: CENTER, text: "${tile4_name}", text_font: font_artist, text_color: 0x9AA3B0, text_letter_space: 2 }
