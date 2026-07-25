@@ -549,7 +549,15 @@ globals:
   - id: g_blank_idx
     type: int
     restore_value: yes
-    initial_value: '0'
+    initial_value: '2'    # test default: 30s (index into {0,15,30,60,300})
+  - id: g_ss_idx         # screensaver timeout selector, same {Never,15s,30s,1min,5min} scale
+    type: int
+    restore_value: yes
+    initial_value: '1'    # test default: 15s
+  - id: g_ss_active      # true while the screensaver overlay is showing
+    type: bool
+    restore_value: no
+    initial_value: 'false'
   - id: g_idle_ticks
     type: int
     restore_value: no
@@ -559,6 +567,10 @@ globals:
     restore_value: no
     initial_value: 'false'
   - id: g_want_off
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: g_want_ss
     type: bool
     restore_value: no
     initial_value: 'false'
@@ -834,6 +846,19 @@ script:
       - lvgl.widget.hide: vol_arc
       - lvgl.widget.hide: vol_label
       - lambda: 'id(g_vol_shown) = false;'
+  # Screensaver overlay (idle GIF, top_layer) - shows/hides + starts/stops the frame loop.
+  - id: ss_show
+    then:
+      - lvgl.widget.show: ss_bg
+      - lvgl.widget.show: ss_anim
+      - lvgl.animimg.start: ss_anim
+      - lambda: 'id(g_ss_active) = true;'
+  - id: ss_hide
+    then:
+      - lvgl.animimg.stop: ss_anim
+      - lvgl.widget.hide: ss_anim
+      - lvgl.widget.hide: ss_bg
+      - lambda: 'id(g_ss_active) = false;'
   # Assistant overlay (dim + frame + text) - always on top
   # Draws the menu/timer/alarm overlay per g_mode (hidden in normal mode and during VA)
   - id: ui_render
@@ -1009,6 +1034,7 @@ script:
                   if (m == 9) return std::string("Restart?");
                   if (m == 23) { if (id(g_batt) < 0) return std::string("--"); char b[8]; snprintf(b, sizeof(b), "%d%%", id(g_batt)); return std::string(b); }
                   if (m == 24) { const char* L[5]={"Never","15s","30s","1min","5min"}; return std::string(L[id(g_blank_idx) % 5]); }
+                  if (m == 27) { const char* L[5]={"Never","15s","30s","1min","5min"}; return std::string(L[id(g_ss_idx) % 5]); }
                   if (m == 25) { char b[8]; snprintf(b, sizeof(b), "%02d:00", id(g_night_from)); return std::string(b); }
                   if (m == 26) { char b[8]; snprintf(b, sizeof(b), "%02d:00", id(g_night_to)); return std::string(b); }
                   int s = id(g_timer_secs); if (s < 0) s = 0;
@@ -1045,6 +1071,7 @@ script:
                   if (m == 31) return std::string("CONFIRM");
                   if (m == 23) return std::string("BATTERY");
                   if (m == 24) return std::string("SCREEN OFF");
+                  if (m == 27) return std::string("SCREENSAVER");
                   if (m == 25) return std::string("NIGHT FROM");
                   if (m == 26) return std::string("NIGHT TO");
                   if (m == 22) return std::string("FACTORY");
@@ -1364,9 +1391,10 @@ binary_sensor:
         pullup: true
     on_press:
       - if:
-          condition: { lambda: 'return id(g_disp_off);' }   # asleep -> just wake, don't act (same as touch)
+          condition: { lambda: 'return id(g_disp_off) || id(g_ss_active);' }   # asleep or screensaver -> just wake, don't act (same as touch)
           then:
-            - light.turn_on: { id: backlight_light, brightness: !lambda 'return id(g_bright) / 100.0f;' }
+            - if: { condition: { lambda: 'return id(g_disp_off);' }, then: [ light.turn_on: { id: backlight_light, brightness: !lambda 'return id(g_bright) / 100.0f;' } ] }
+            - if: { condition: { lambda: 'return id(g_ss_active);' }, then: [ script.execute: ss_hide ] }
             - lambda: 'id(g_disp_off) = false; id(g_idle_ticks) = 0;'
           else:
             - if:
@@ -1403,10 +1431,11 @@ binary_sensor:
                               - script.execute: ui_render
                             else:
                               - if:
-                                  condition: { lambda: 'return id(g_mode) == 24 || id(g_mode) == 25 || id(g_mode) == 26;' }
+                                  condition: { lambda: 'return id(g_mode) == 24 || id(g_mode) == 25 || id(g_mode) == 26 || id(g_mode) == 27;' }
                                   then:
                                     - lambda: |-
                                         if (id(g_mode) == 24) { if (id(g_blank_idx) > 0) id(g_blank_idx)--; }
+                                        else if (id(g_mode) == 27) { if (id(g_ss_idx) > 0) id(g_ss_idx)--; }
                                         else if (id(g_mode) == 25) { id(g_night_from)--; if (id(g_night_from) < 0) id(g_night_from) = 23; }
                                         else { id(g_night_to)--; if (id(g_night_to) < 0) id(g_night_to) = 23; }
                                     - script.execute: ui_render
@@ -1433,9 +1462,10 @@ binary_sensor:
         pullup: true
     on_press:
       - if:
-          condition: { lambda: 'return id(g_disp_off);' }   # asleep -> just wake, don't act (same as touch)
+          condition: { lambda: 'return id(g_disp_off) || id(g_ss_active);' }   # asleep or screensaver -> just wake, don't act (same as touch)
           then:
-            - light.turn_on: { id: backlight_light, brightness: !lambda 'return id(g_bright) / 100.0f;' }
+            - if: { condition: { lambda: 'return id(g_disp_off);' }, then: [ light.turn_on: { id: backlight_light, brightness: !lambda 'return id(g_bright) / 100.0f;' } ] }
+            - if: { condition: { lambda: 'return id(g_ss_active);' }, then: [ script.execute: ss_hide ] }
             - lambda: 'id(g_disp_off) = false; id(g_idle_ticks) = 0;'
           else:
             - if:
@@ -1454,7 +1484,7 @@ binary_sensor:
                         lambda: 'return id(g_mode) == 5 || id(g_mode) == 11 || (id(g_mode) >= 12 && id(g_mode) <= 17) || id(g_mode) == 30;'
                       then:
                         - lambda: |-
-                            if (id(g_mode) == 11) { if (id(g_disp_idx) < 4) id(g_disp_idx)++; }
+                            if (id(g_mode) == 11) { if (id(g_disp_idx) < 5) id(g_disp_idx)++; }
                             else if (id(g_mode) == 5) { if (id(g_set_idx) < id(g_set_n) - 1) id(g_set_idx)++; }
                             else if (id(g_mode) == 17) { if (id(g_wgrp_idx) < id(g_wgrp_n) - 1) id(g_wgrp_idx)++; }
                             else if (id(g_mode) == 30) { if (id(g_wopt_idx) < id(g_wcur_n) - 1) id(g_wopt_idx)++; }
@@ -1472,10 +1502,11 @@ binary_sensor:
                               - script.execute: ui_render
                             else:
                               - if:
-                                  condition: { lambda: 'return id(g_mode) == 24 || id(g_mode) == 25 || id(g_mode) == 26;' }
+                                  condition: { lambda: 'return id(g_mode) == 24 || id(g_mode) == 25 || id(g_mode) == 26 || id(g_mode) == 27;' }
                                   then:
                                     - lambda: |-
                                         if (id(g_mode) == 24) { if (id(g_blank_idx) < 4) id(g_blank_idx)++; }
+                                        else if (id(g_mode) == 27) { if (id(g_ss_idx) < 4) id(g_ss_idx)++; }
                                         else if (id(g_mode) == 25) { id(g_night_from)++; if (id(g_night_from) > 23) id(g_night_from) = 0; }
                                         else { id(g_night_to)++; if (id(g_night_to) > 23) id(g_night_to) = 0; }
                                     - script.execute: ui_render
@@ -1647,9 +1678,10 @@ touchscreen:
         id(g_dy) = 0;
         id(g_idle_ticks) = 0;
     - if:
-        condition: { lambda: 'return id(g_disp_off);' }
+        condition: { lambda: 'return id(g_disp_off) || id(g_ss_active);' }
         then:
-          - light.turn_on: { id: backlight_light, brightness: !lambda 'return id(g_bright) / 100.0f;' }
+          - if: { condition: { lambda: 'return id(g_disp_off);' }, then: [ light.turn_on: { id: backlight_light, brightness: !lambda 'return id(g_bright) / 100.0f;' } ] }
+          - if: { condition: { lambda: 'return id(g_ss_active);' }, then: [ script.execute: ss_hide ] }
           - lambda: 'id(g_disp_off) = false; id(g_wake_consume) = true;'
   on_update:
     - lambda: |-
@@ -1826,6 +1858,7 @@ touchscreen:
                 - if: { condition: { lambda: 'return id(g_disp_idx) == 2;' }, then: [ lambda: 'id(g_mode) = 25;', script.execute: ui_render ] }
                 - if: { condition: { lambda: 'return id(g_disp_idx) == 3;' }, then: [ lambda: 'id(g_mode) = 26;', script.execute: ui_render ] }
                 - if: { condition: { lambda: 'return id(g_disp_idx) == 4;' }, then: [ lambda: 'id(g_mode) = 24;', script.execute: ui_render ] }
+                - if: { condition: { lambda: 'return id(g_disp_idx) == 5;' }, then: [ lambda: 'id(g_mode) = 27;', script.execute: ui_render ] }
           - if:   # back -> settings list
               condition: { lambda: 'return id(g_gesture) == 3 || id(g_gesture) == 1;' }
               then:
@@ -2397,8 +2430,17 @@ interval:
           int secs[5] = {0, 15, 30, 60, 300};
           int bs = secs[id(g_blank_idx) % 5];
           if (bs > 0 && id(g_idle_ticks) * 2 >= bs) off = true;
-          if (id(g_mode) == 3 || id(g_mode) == 4) off = false;
+          bool exempt = id(g_mode) == 3 || id(g_mode) == 4;
+          if (exempt) off = false;
           id(g_want_off) = off;
+          int ss = secs[id(g_ss_idx) % 5];
+          id(g_want_ss) = (!exempt && !off && ss > 0 && id(g_idle_ticks) * 2 >= ss);
+      - if:
+          condition: { lambda: 'return id(g_want_ss) && !id(g_ss_active);' }
+          then: [ script.execute: ss_show ]
+      - if:
+          condition: { lambda: 'return !id(g_want_ss) && id(g_ss_active) && !id(g_want_off);' }
+          then: [ script.execute: ss_hide ]
       - if:
           condition: { lambda: 'return id(g_want_off) && !id(g_disp_off);' }
           then:
@@ -2480,6 +2522,183 @@ interval:
                       id: media_player_speaker
                       media_file: alarm_sound
                       announcement: true
+
+# Screensaver frames (idle GIF, converted to a PNG sequence - ESPHome doesn't decode .gif directly).
+image:
+  - id: img_ss0
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan0.png"
+    type: RGB565
+  - id: img_ss1
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan1.png"
+    type: RGB565
+  - id: img_ss2
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan2.png"
+    type: RGB565
+  - id: img_ss3
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan3.png"
+    type: RGB565
+  - id: img_ss4
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan4.png"
+    type: RGB565
+  - id: img_ss5
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan5.png"
+    type: RGB565
+  - id: img_ss6
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan6.png"
+    type: RGB565
+  - id: img_ss7
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan7.png"
+    type: RGB565
+  - id: img_ss8
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan8.png"
+    type: RGB565
+  - id: img_ss9
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan9.png"
+    type: RGB565
+  - id: img_ss10
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan10.png"
+    type: RGB565
+  - id: img_ss11
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan11.png"
+    type: RGB565
+  - id: img_ss12
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan12.png"
+    type: RGB565
+  - id: img_ss13
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan13.png"
+    type: RGB565
+  - id: img_ss14
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan14.png"
+    type: RGB565
+  - id: img_ss15
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan15.png"
+    type: RGB565
+  - id: img_ss16
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan16.png"
+    type: RGB565
+  - id: img_ss17
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan17.png"
+    type: RGB565
+  - id: img_ss18
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan18.png"
+    type: RGB565
+  - id: img_ss19
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan19.png"
+    type: RGB565
+  - id: img_ss20
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan20.png"
+    type: RGB565
+  - id: img_ss21
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan21.png"
+    type: RGB565
+  - id: img_ss22
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan22.png"
+    type: RGB565
+  - id: img_ss23
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan23.png"
+    type: RGB565
+  - id: img_ss24
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan24.png"
+    type: RGB565
+  - id: img_ss25
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan25.png"
+    type: RGB565
+  - id: img_ss26
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan26.png"
+    type: RGB565
+  - id: img_ss27
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan27.png"
+    type: RGB565
+  - id: img_ss28
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan28.png"
+    type: RGB565
+  - id: img_ss29
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan29.png"
+    type: RGB565
+  - id: img_ss30
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan30.png"
+    type: RGB565
+  - id: img_ss31
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan31.png"
+    type: RGB565
+  - id: img_ss32
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan32.png"
+    type: RGB565
+  - id: img_ss33
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan33.png"
+    type: RGB565
+  - id: img_ss34
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan34.png"
+    type: RGB565
+  - id: img_ss35
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan35.png"
+    type: RGB565
+  - id: img_ss36
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan36.png"
+    type: RGB565
+  - id: img_ss37
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan37.png"
+    type: RGB565
+  - id: img_ss38
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan38.png"
+    type: RGB565
+  - id: img_ss39
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan39.png"
+    type: RGB565
+  - id: img_ss40
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan40.png"
+    type: RGB565
+  - id: img_ss41
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan41.png"
+    type: RGB565
+  - id: img_ss42
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan42.png"
+    type: RGB565
+  - id: img_ss43
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan43.png"
+    type: RGB565
+  - id: img_ss44
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan44.png"
+    type: RGB565
+  - id: img_ss45
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan45.png"
+    type: RGB565
+  - id: img_ss46
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan46.png"
+    type: RGB565
+  - id: img_ss47
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan47.png"
+    type: RGB565
+  - id: img_ss48
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan48.png"
+    type: RGB565
+  - id: img_ss49
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan49.png"
+    type: RGB565
+  - id: img_ss50
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan50.png"
+    type: RGB565
+  - id: img_ss51
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan51.png"
+    type: RGB565
+  - id: img_ss52
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan52.png"
+    type: RGB565
+  - id: img_ss53
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan53.png"
+    type: RGB565
+  - id: img_ss54
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan54.png"
+    type: RGB565
+  - id: img_ss55
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan55.png"
+    type: RGB565
+  - id: img_ss56
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan56.png"
+    type: RGB565
+  - id: img_ss57
+    file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan57.png"
+    type: RGB565
 
 lvgl:
   # A <25% buffer lands in FAST internal RAM (instead of slow PSRAM at the default 100%)
@@ -2578,6 +2797,28 @@ lvgl:
           text: "50%"
           text_color: 0x5FF0D9
           text_font: montserrat_20
+      # Screensaver overlay - idle GIF (top_layer, so it covers whatever screen was showing)
+      - obj:
+          id: ss_bg
+          x: 0
+          y: 0
+          width: 360
+          height: 360
+          radius: 0
+          border_width: 0
+          bg_color: 0x000000
+          bg_opa: COVER
+          hidden: true
+      - animimg:
+          id: ss_anim
+          align: CENTER
+          width: 215
+          height: 215
+          duration: 5800ms
+          repeat_count: 65535
+          auto_start: false
+          hidden: true
+          src: [ img_ss0, img_ss1, img_ss2, img_ss3, img_ss4, img_ss5, img_ss6, img_ss7, img_ss8, img_ss9, img_ss10, img_ss11, img_ss12, img_ss13, img_ss14, img_ss15, img_ss16, img_ss17, img_ss18, img_ss19, img_ss20, img_ss21, img_ss22, img_ss23, img_ss24, img_ss25, img_ss26, img_ss27, img_ss28, img_ss29, img_ss30, img_ss31, img_ss32, img_ss33, img_ss34, img_ss35, img_ss36, img_ss37, img_ss38, img_ss39, img_ss40, img_ss41, img_ss42, img_ss43, img_ss44, img_ss45, img_ss46, img_ss47, img_ss48, img_ss49, img_ss50, img_ss51, img_ss52, img_ss53, img_ss54, img_ss55, img_ss56, img_ss57 ]
   pages:
     # --- Home page: clock + Assistant status ---
     # --- Boot splash: typewriter "HELLO!" then fade to the clock (driven by the 150ms interval) ---
@@ -2792,6 +3033,7 @@ lvgl:
               - "Night from"
               - "Night to"
               - "Screen auto-off"
+              - "Screensaver"
             selected_index: 0
             hidden: true
         - label:   # only for "Brightness" (shows %); toggles use disp_switch
