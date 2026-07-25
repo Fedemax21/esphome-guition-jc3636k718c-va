@@ -298,15 +298,17 @@ lvgl:
         - label: { id: th3_cur, align: CENTER, y: 30, text: "now --", text_font: font_med, text_color: 0x9FC7BE }
         - label: { id: th3_hum, align: CENTER, y: 58, text: "", text_font: font_artist, text_color: 0x3FA9D6, hidden: true }
         - label: { id: th3_mode, align: CENTER, y: 92, text: "", text_font: font_artist, text_color: 0xCFEAE4 }
-        - label:   # small, precise tap target: cycles Heat -> Cool -> Auto -> Heat... (off/on stays on hold)
+        - button:   # small but finger-sized tap target: cycles Heat -> Cool -> Dry -> Fan -> Auto -> Heat...
             id: th3_mode_next
             align: CENTER
-            x: 60
+            x: 68
             y: 92
-            text: "»"
-            text_font: font_artist
-            text_color: 0x6F9A92
-            clickable: true
+            width: 40
+            height: 40
+            radius: 20
+            bg_opa: TRANSP
+            border_width: 0
+            shadow_opa: 0%
             on_click:
               - homeassistant.action:
                   action: climate.set_hvac_mode
@@ -319,3 +321,5 @@ lvgl:
                       if (m == "dry") return std::string("fan_only");
                       if (m == "fan_only") return std::string("auto");
                       return std::string("heat");
+            widgets:
+              - label: { align: CENTER, text: "»", text_font: font_artist, text_color: 0x6F9A92 }
