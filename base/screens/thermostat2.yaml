@@ -315,5 +315,7 @@ lvgl:
                     hvac_mode: !lambda |-
                       std::string m = id(g_th2_mode);
                       if (m == "heat") return std::string("cool");
-                      if (m == "cool") return std::string("heat_cool");
+                      if (m == "cool") return std::string("dry");
+                      if (m == "dry") return std::string("fan_only");
+                      if (m == "fan_only") return std::string("auto");
                       return std::string("heat");
