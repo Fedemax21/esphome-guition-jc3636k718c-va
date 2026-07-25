@@ -21,7 +21,6 @@ substitutions:
   ha_base_url: "http://homeassistant.local:8123"
   player_entity: media_player.voice_knob_player
   # On-device wake word. Built-in models: alexa, okay_nabu, hey_jarvis, hey_mycroft.
-  wake_word: "alexa"
   # Entities for the home screen (toggle each in Settings -> Home). Change if different.
   weather_entity: weather.home
   room_temp_entity: sensor.room_temperature
@@ -100,7 +99,6 @@ esphome:
             id(g_set_labels) += "\nHome screen"; id(g_set_items)[id(g_set_n)++] = 12;
             id(g_set_labels) += "\nWidgets";    id(g_set_items)[id(g_set_n)++] = 17;
             id(g_set_labels) += "\nLED Ring";  id(g_set_items)[id(g_set_n)++] = 16;
-            id(g_set_labels) += "\nVoice Assistant"; id(g_set_items)[id(g_set_n)++] = 13;
     - priority: 760
       then:
         - lambda: |-
@@ -307,9 +305,9 @@ time:
     timezone: "${timezone}"
 
 ###############################################################################
-# AUDIO - DAC PCM5100A (out) + microphone + voice assistant (HA Assist)
+# AUDIO - DAC PCM5100A (out) only. No microphone/voice assistant (removed - not
+# used by this project; the only audio need is the timer alarm sound).
 # DAC:  BCK=3  WS=45  DO=42   (no MCK)   MUTE=46 (LOW=mute -> we hold HIGH)
-# MIC:  data(SD)=4  clk(SCK)=5  -> configured as PDM
 ###############################################################################
 switch:
   - platform: gpio
@@ -322,8 +320,6 @@ i2s_audio:
   - id: i2s_out            # DAC PCM5100A
     i2s_bclk_pin: GPIO3
     i2s_lrclk_pin: GPIO45
-  - id: i2s_in             # PDM microphone: clock=GPIO5
-    i2s_lrclk_pin: GPIO5
 
 speaker:
   # Raw I2S output to the DAC
@@ -358,134 +354,10 @@ media_player:
     media_pipeline:
       speaker: media_resampling_speaker
     files:
-      - id: wake_sound
-        file: https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sounds/wake.wav   # beep after the wake word
       - id: alarm_sound
         file: https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sounds/alarm.wav  # timer alarm (generated with make_sounds.py)
 
-microphone:
-  - platform: i2s_audio
-    id: i2s_microphone
-    i2s_audio_id: i2s_in
-    i2s_din_pin: GPIO4
-    adc_type: external
-    pdm: true
-    sample_rate: 16000
-    bits_per_sample: 16bit
-
-voice_assistant:
-  id: va
-  microphone: i2s_microphone
-  speaker: announcement_resampling_speaker   # TTS via the announcement channel (ducks the music)
-  noise_suppression_level: 2
-  auto_gain: 31dBFS
-  volume_multiplier: 2.0
-  # Wake word works only when connected to HA (Assist pipeline)
-  on_client_connected:
-    - micro_wake_word.start:
-  on_client_disconnected:
-    - micro_wake_word.stop:
-  on_listening:
-    - lambda: |-
-        id(g_va_active) = true;
-        id(g_tts_played) = false;
-        id(g_va_phase) = 1;
-    - mixer_speaker.apply_ducking:
-        id: media_mixing_input
-        decibel_reduction: 20
-        duration: 0.2s
-    - lvgl.label.update: { id: va_text, text: "Listening..." }
-    - script.execute: va_show
-    - script.execute: ring_update
-  on_stt_end:
-    - lambda: 'id(g_va_phase) = 2;'
-    - lvgl.label.update: { id: va_text, text: "Thinking..." }
-    - script.execute: ring_update
-  on_tts_start:
-    - lambda: |-
-        id(g_tts_played) = true;
-        id(g_va_phase) = 3;
-    - lvgl.label.update: { id: va_text, text: "Speaking..." }
-    - script.execute: ring_update
-  # TTS actually stopped -> clear the flag, hide the overlay, restore music volume
-  on_tts_stream_end:
-    - lambda: 'id(g_va_active) = false;'
-    - script.execute: va_hide
-    - mixer_speaker.apply_ducking:
-        id: media_mixing_input
-        decibel_reduction: 0
-        duration: 0.5s
-    - script.execute: ring_update
-  on_end:
-    # Cleanup only when there was NO TTS (command without a response); otherwise on_tts_stream_end handles it
-    - if:
-        condition:
-          lambda: 'return !id(g_tts_played);'
-        then:
-          - lambda: 'id(g_va_active) = false;'
-          - script.execute: va_hide
-          - mixer_speaker.apply_ducking:
-              id: media_mixing_input
-              decibel_reduction: 0
-              duration: 0.3s
-    - micro_wake_word.start:        # resume listening for the wake word
-    - script.execute: ring_update
-  on_error:
-    - lambda: 'id(g_va_active) = false;'
-    - script.execute: va_hide
-    - mixer_speaker.apply_ducking:
-        id: media_mixing_input
-        decibel_reduction: 0
-        duration: 0.3s
-    - micro_wake_word.start:
-    - script.execute: ring_update
-  # --- Timers set by VOICE (HA counts down, the puck shows the same screen as the knob timer) ---
-  on_timer_started:
-    - lambda: |-
-        id(g_timer_secs) = (int) timer.seconds_left;
-        id(g_timer_total) = (int) timer.seconds_left;
-        id(g_timer_active) = true;
-        id(g_timer_paused) = false;
-        id(g_timer_local) = false;   // HA counts down and will call finished; locally just smooth display
-    - script.execute: timer_render
-  on_timer_updated:
-    - lambda: |-
-        id(g_timer_secs) = (int) timer.seconds_left;
-        if (timer.is_active) { id(g_timer_active) = true; id(g_timer_paused) = false; }
-    - script.execute: timer_render
-  on_timer_finished:
-    - script.execute: alarm_start
-  on_timer_cancelled:
-    - lambda: 'id(g_timer_active) = false; id(g_timer_paused) = false; id(g_timer_secs) = 0;'
-    - script.execute: timer_render
-
-###############################################################################
-# WAKE WORD on-device (built-in micro_wake_word, no external component; model = ${wake_word})
-###############################################################################
-micro_wake_word:
-  microphone: i2s_microphone
-  vad:
-  models:
-    - model: ${wake_word}
-  on_wake_word_detected:
-    - lambda: |-
-        id(g_va_active) = true;
-        id(g_va_phase) = 1;
-    - mixer_speaker.apply_ducking:
-        id: media_mixing_input
-        decibel_reduction: 20
-        duration: 0.15s
-    - lvgl.label.update: { id: va_text, text: "Yes?" }
-    - script.execute: va_show
-    - if:
-        condition: { lambda: 'return id(g_beep_ww);' }
-        then:
-          - media_player.speaker.play_on_device_media_file:
-              id: media_player_speaker
-              media_file: wake_sound
-              announcement: true
-    - voice_assistant.start:
-    - script.execute: ring_update
+# --- Timers set locally (by knob) only now; voice-set timers removed along with voice_assistant. ---
 
 # Knob - volume handling is in the `binary_sensor` section (two directional pulses).
 # ──────────────────────────────────────────────────────────────────────────
@@ -518,14 +390,6 @@ micro_wake_word:
 
 # Variables for swipe gestures: dx/dy relative to touch start (x_org/y_org)
 globals:
-  - id: g_va_active
-    type: bool
-    restore_value: no
-    initial_value: 'false'
-  - id: g_tts_played
-    type: bool
-    restore_value: no
-    initial_value: 'false'
   - id: g_x0
     type: int
     restore_value: no
@@ -725,14 +589,6 @@ globals:
     type: int
     restore_value: no
     initial_value: '0'
-  - id: g_beep_ww      # beep on wake word detection (Sound category)
-    type: bool
-    restore_value: yes
-    initial_value: 'true'
-  - id: g_hold_talk    # press-and-hold the screen to start the assistant
-    type: bool
-    restore_value: yes
-    initial_value: 'true'
   - id: g_tz_posix     # resolved POSIX timezone captured at boot (to re-apply if runtime resets it to UTC)
     type: std::string
     restore_value: no
@@ -740,10 +596,6 @@ globals:
     type: int
     restore_value: no
     initial_value: '0'
-  - id: g_ww_on        # wake word enabled
-    type: bool
-    restore_value: no
-    initial_value: 'true'
   # --- LED ring (WS2812): reaction state + snapshot of HA state to restore ---
   - id: g_ring_cur     # currently shown reaction: 0=HA state 1=alarm 2=assistant 3=timer
     type: int
@@ -773,10 +625,6 @@ globals:
     type: float
     restore_value: no
     initial_value: '1.0'
-  - id: g_va_phase    # assistant phase for the ring: 1=listening 2=thinking 3=speaking
-    type: int
-    restore_value: no
-    initial_value: '0'
   - id: g_vol         # last volume from HA (0..1) - for the ring volume bar
     type: float
     restore_value: no
@@ -786,10 +634,6 @@ globals:
     restore_value: no
     initial_value: 'false'
   # --- Ring: which reactions are enabled (persistent; editable in Settings -> Ring) ---
-  - id: g_ring_va      # react to the assistant (listening/thinking/speaking)
-    type: bool
-    restore_value: yes
-    initial_value: 'true'
   - id: g_ring_timer   # show the timer countdown ring
     type: bool
     restore_value: yes
@@ -846,6 +690,9 @@ globals:
     restore_value: no
     initial_value: '-1'
   - id: g_ctl_hue        # per-tile hue (0-359), local edit buffer; committed to HA debounced
+    type: float[4]
+    restore_value: no
+  - id: g_ctl_pos        # per-tile cover position (0-100), local edit buffer; committed to HA debounced
     type: float[4]
     restore_value: no
   - id: g_ctl_pending    # true = a hue edit hasn't been sent to HA yet
@@ -1039,10 +886,16 @@ script:
           lv_obj_t* tiles[4] = { id(tile1), id(tile2), id(tile3), id(tile4) };
           for (int i = 0; i < 4; i++) {
             bool sel = (id(g_ctl_sel) == i);
-            uint32_t col = sel ? hue2rgb(id(g_ctl_hue)[i]) : 0x2A303CU;
+            bool is_cover = (i == 1);   // tile2 = cover (position), not a light (hue)
+            uint32_t col = !sel ? 0x2A303CU : is_cover ? 0x5FF0D9U : hue2rgb(id(g_ctl_hue)[i]);
             lv_obj_set_style_border_color(tiles[i], lv_color_hex(col), LV_PART_MAIN);
             lv_obj_set_style_border_width(tiles[i], sel ? 4 : 2, LV_PART_MAIN);
           }
+      - lvgl.label.update:
+          id: tile2_lbl
+          text: !lambda |-
+            if (id(g_ctl_sel) != 1) return std::string("${tile2_name}");
+            char b[16]; snprintf(b, sizeof(b), "${tile2_name} %d%%", (int) id(g_ctl_pos)[1]); return std::string(b);
   # CONTROLS tile hue: sends the selected tile's edited hue to HA, ~500ms after the last knob tick.
   - id: ctl_commit
     mode: restart
@@ -1057,13 +910,13 @@ script:
                   entity_id: "${tile1_entity}"
                   hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[0]);'
       - if:
-          condition: { lambda: 'return id(g_ctl_sel) == 1;' }
+          condition: { lambda: 'return id(g_ctl_sel) == 1;' }   # tile2 = cover (position, not hue)
           then:
             - homeassistant.action:
-                action: script.set_light_hue
+                action: cover.set_cover_position
                 data:
                   entity_id: "${tile2_entity}"
-                  hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[1]);'
+                  position: !lambda 'return std::to_string((int) id(g_ctl_pos)[1]);'
       - if:
           condition: { lambda: 'return id(g_ctl_sel) == 2;' }
           then:
@@ -1095,16 +948,6 @@ script:
       - lvgl.widget.hide: ss_bg
       - lambda: 'id(g_ss_active) = false;'
   # Assistant overlay (dim + frame + text) - always on top
-  - id: va_show
-    then:
-      - lvgl.widget.show: va_dim
-      - lvgl.widget.show: va_frame
-      - lvgl.widget.show: va_text
-  - id: va_hide
-    then:
-      - lvgl.widget.hide: va_dim
-      - lvgl.widget.hide: va_frame
-      - lvgl.widget.hide: va_text
   # Draws the menu/timer/alarm overlay per g_mode (hidden in normal mode and during VA)
   - id: ui_render
     then:
@@ -1146,7 +989,7 @@ script:
             - lambda: 'id(g_cur_page) = (id(g_mode)==0||id(g_mode)==33)?0:(id(g_mode)==5)?2:(id(g_mode)==10)?3:1;'
       - if:
           condition:
-            lambda: 'return id(g_mode) == 0 || id(g_mode) == 33 || id(g_va_active);'
+            lambda: 'return id(g_mode) == 0 || id(g_mode) == 33;'
           then:
             - lvgl.widget.hide: ui_dim
             - lvgl.widget.hide: ui_head_bg
@@ -1157,7 +1000,6 @@ script:
             - lvgl.widget.hide: disp_roller
             - lvgl.widget.hide: disp_lbl
             - lvgl.widget.hide: disp_switch
-            - lvgl.widget.hide: asys_roller
             - lvgl.widget.hide: sys_roller
             - lvgl.widget.hide: ring_roller
             - lvgl.widget.hide: home_roller
@@ -1246,14 +1088,6 @@ script:
                         - lvgl.widget.update: { id: disp_switch, state: { checked: !lambda 'int o = id(g_wcur_opts)[id(g_wopt_idx)]; return id(g_wopt_ptr)[o] && *id(g_wopt_ptr)[o];' } }
                       else: [ lvgl.widget.hide: disp_switch ]
                 else: [ lvgl.widget.hide: wopt_roller ]
-            - if:   # Assistant (13): both items = toggles (0=wake word, 1=beep)
-                condition: { lambda: 'return id(g_mode) == 13;' }
-                then:
-                  - lvgl.widget.show: asys_roller
-                  - lvgl.roller.update: { id: asys_roller, animated: true, selected_index: !lambda 'return id(g_sub_idx);' }
-                  - lvgl.widget.show: disp_switch
-                  - lvgl.widget.update: { id: disp_switch, state: { checked: !lambda 'return id(g_sub_idx) == 0 ? id(g_ww_on) : id(g_sub_idx) == 1 ? id(g_beep_ww) : id(g_hold_talk);' } }
-                else: [ lvgl.widget.hide: asys_roller ]
             - if:
                 condition: { lambda: 'return id(g_mode) == 15;' }
                 then: [ lvgl.widget.show: sys_roller, lvgl.roller.update: { id: sys_roller, animated: true, selected_index: !lambda 'return id(g_sub_idx);' } ]
@@ -1269,9 +1103,8 @@ script:
                       state:
                         checked: !lambda |-
                           int i = id(g_sub_idx);
-                          if (i == 0) return id(g_ring_va);
-                          if (i == 1) return id(g_ring_timer);
-                          if (i == 2) return id(g_ring_alarm);
+                          if (i == 0) return id(g_ring_timer);
+                          if (i == 1) return id(g_ring_alarm);
                           return id(g_ring_vol_en);
                 else: [ lvgl.widget.hide: ring_roller ]
             - if:   # we hide ui_big in the list (5), info (7), wake word (8), Display (11)
@@ -1392,7 +1225,6 @@ script:
       - lambda: |-
           int desired;
           if (id(g_mode) == 4 && id(g_ring_alarm)) desired = 1;                     // alarm
-          else if (id(g_va_active) && id(g_ring_va)) desired = 20 + id(g_va_phase); // 21=listening 22=thinking 23=speaking
           else if (id(g_vol_show) && id(g_ring_vol_en)) desired = 5;               // volume (briefly, ~2 s)
           else if (id(g_timer_active) && id(g_ring_timer)) desired = 3;            // timer
           else desired = 0;                                                        // HA state
@@ -1408,9 +1240,6 @@ script:
           }
           const char *eff = nullptr;
           if (desired == 1)       eff = "Alarm";
-          else if (desired == 21) eff = "Listen";
-          else if (desired == 22) eff = "Think";
-          else if (desired == 23) eff = "Speak";
           else if (desired == 5)  eff = "Volume";
           else if (desired == 3)  eff = "Timer";
           if (eff != nullptr) {
@@ -1719,9 +1548,15 @@ binary_sensor:
                                                     then:
                                                       - lambda: |-
                                                           int s = id(g_ctl_sel);
-                                                          float h = id(g_ctl_hue)[s] - 6.0f;
-                                                          if (h < 0) h += 360.0f;
-                                                          id(g_ctl_hue)[s] = h;
+                                                          if (s == 1) {   // tile2 = cover: knob edits position, 5%/click
+                                                            float p = id(g_ctl_pos)[s] - 5.0f;
+                                                            if (p < 0) p = 0;
+                                                            id(g_ctl_pos)[s] = p;
+                                                          } else {
+                                                            float h = id(g_ctl_hue)[s] - 6.0f;
+                                                            if (h < 0) h += 360.0f;
+                                                            id(g_ctl_hue)[s] = h;
+                                                          }
                                                           id(g_ctl_pending) = true;
                                                       - script.execute: ctl_render
                                                       - script.execute: ctl_commit
@@ -1762,7 +1597,7 @@ binary_sensor:
                             else if (id(g_mode) == 5) { if (id(g_set_idx) < id(g_set_n) - 1) id(g_set_idx)++; }
                             else if (id(g_mode) == 17) { if (id(g_wgrp_idx) < id(g_wgrp_n) - 1) id(g_wgrp_idx)++; }
                             else if (id(g_mode) == 30) { if (id(g_wopt_idx) < id(g_wcur_n) - 1) id(g_wopt_idx)++; }
-                            else { int mx = (id(g_mode) == 15) ? 3 : (id(g_mode) == 13) ? 2 : (id(g_mode) == 16) ? 3 : (id(g_mode) == 12) ? 2 : 0; if (id(g_sub_idx) < mx) id(g_sub_idx)++; }
+                            else { int mx = (id(g_mode) == 15) ? 3 : (id(g_mode) == 16) ? 2 : (id(g_mode) == 12) ? 2 : 0; if (id(g_sub_idx) < mx) id(g_sub_idx)++; }
                         - script.execute: ui_render
                       else:
                         - if:
@@ -1805,9 +1640,15 @@ binary_sensor:
                                                     then:
                                                       - lambda: |-
                                                           int s = id(g_ctl_sel);
-                                                          float h = id(g_ctl_hue)[s] + 6.0f;
-                                                          if (h >= 360.0f) h -= 360.0f;
-                                                          id(g_ctl_hue)[s] = h;
+                                                          if (s == 1) {   // tile2 = cover: knob edits position, 5%/click
+                                                            float p = id(g_ctl_pos)[s] + 5.0f;
+                                                            if (p > 100) p = 100;
+                                                            id(g_ctl_pos)[s] = p;
+                                                          } else {
+                                                            float h = id(g_ctl_hue)[s] + 6.0f;
+                                                            if (h >= 360.0f) h -= 360.0f;
+                                                            id(g_ctl_hue)[s] = h;
+                                                          }
                                                           id(g_ctl_pending) = true;
                                                       - script.execute: ctl_render
                                                       - script.execute: ctl_commit
@@ -2045,14 +1886,6 @@ touchscreen:
                 - script.execute: show_base
           # game: START/Play buttons on the game screen handle start/restart (not a global tap)
           # prev/play/next are handled by the buttons on the player screen (transport)
-          - if:   # hold -> start the assistant (works on every screen; toggle in Settings > Assistant)
-              condition:
-                lambda: 'return id(g_gesture) == 1 && id(g_hold_talk);'
-              then:
-                - if:
-                    condition: voice_assistant.is_running
-                    then: [voice_assistant.stop: {}]
-                    else: [voice_assistant.start: {}]
     # === MENU ===
     - if:
         condition:
@@ -2232,22 +2065,6 @@ touchscreen:
         then:
           - if: { condition: { lambda: 'return id(g_gesture) == 0 && id(g_wcur_n) > 0;' }, then: [ lambda: 'int o = id(g_wcur_opts)[id(g_wopt_idx)]; if (id(g_wopt_ptr)[o]) *id(g_wopt_ptr)[o] = true; id(g_mode) = 30;', script.execute: ui_render ] }
           - if: { condition: { lambda: 'return id(g_gesture) == 3 || id(g_gesture) == 1;' }, then: [ lambda: 'id(g_mode) = 30;', script.execute: ui_render ] }
-    # === ASSISTANT (13) === tap: 0=toggle wake word, 1=toggle beep; right/hold=back
-    - if:
-        condition: { lambda: 'return id(g_mode0) == 13;' }
-        then:
-          - if:
-              condition: { lambda: 'return id(g_gesture) == 0 && id(g_sub_idx) == 0;' }
-              then:
-                - lambda: 'id(g_ww_on) = !id(g_ww_on);'
-                - if:
-                    condition: { lambda: 'return id(g_ww_on);' }
-                    then: [micro_wake_word.start: {}]
-                    else: [micro_wake_word.stop: {}]
-                - script.execute: ui_render
-          - if: { condition: { lambda: 'return id(g_gesture) == 0 && id(g_sub_idx) == 1;' }, then: [ lambda: 'id(g_beep_ww) = !id(g_beep_ww);', script.execute: ui_render ] }
-          - if: { condition: { lambda: 'return id(g_gesture) == 0 && id(g_sub_idx) == 2;' }, then: [ lambda: 'id(g_hold_talk) = !id(g_hold_talk);', script.execute: ui_render ] }
-          - if: { condition: { lambda: 'return id(g_gesture) == 3 || id(g_gesture) == 1;' }, then: [ lambda: 'id(g_mode) = 5;', script.execute: ui_render ] }
     # === SYSTEM (15) ===
     - if:
         condition: { lambda: 'return id(g_mode0) == 15;' }
@@ -2267,10 +2084,9 @@ touchscreen:
           - if:
               condition: { lambda: 'return id(g_gesture) == 0;' }
               then:
-                - if: { condition: { lambda: 'return id(g_sub_idx) == 0;' }, then: [ lambda: 'id(g_ring_va) = !id(g_ring_va);', script.execute: ring_update, script.execute: ui_render ] }
-                - if: { condition: { lambda: 'return id(g_sub_idx) == 1;' }, then: [ lambda: 'id(g_ring_timer) = !id(g_ring_timer);', script.execute: ring_update, script.execute: ui_render ] }
-                - if: { condition: { lambda: 'return id(g_sub_idx) == 2;' }, then: [ lambda: 'id(g_ring_alarm) = !id(g_ring_alarm);', script.execute: ring_update, script.execute: ui_render ] }
-                - if: { condition: { lambda: 'return id(g_sub_idx) == 3;' }, then: [ lambda: 'id(g_ring_vol_en) = !id(g_ring_vol_en);', script.execute: ring_update, script.execute: ui_render ] }
+                - if: { condition: { lambda: 'return id(g_sub_idx) == 0;' }, then: [ lambda: 'id(g_ring_timer) = !id(g_ring_timer);', script.execute: ring_update, script.execute: ui_render ] }
+                - if: { condition: { lambda: 'return id(g_sub_idx) == 1;' }, then: [ lambda: 'id(g_ring_alarm) = !id(g_ring_alarm);', script.execute: ring_update, script.execute: ui_render ] }
+                - if: { condition: { lambda: 'return id(g_sub_idx) == 2;' }, then: [ lambda: 'id(g_ring_vol_en) = !id(g_ring_vol_en);', script.execute: ring_update, script.execute: ui_render ] }
           - if: { condition: { lambda: 'return id(g_gesture) == 3 || id(g_gesture) == 1;' }, then: [ lambda: 'id(g_mode) = 5;', script.execute: ui_render ] }
     # === RESTART confirm (9) === tap = YES (restart); right/hold = NO
     - if:
@@ -2321,7 +2137,7 @@ touchscreen:
               condition: { lambda: 'return id(g_gesture) == 0;' }
               then:
                 - lambda: |-
-                    id(g_bright)=100; id(g_night)=false; id(g_show_weather)=false; id(g_show_climate)=false; id(g_watchface)=0; id(g_ww_on)=true; id(g_set_min)=5; id(g_beep_ww)=true; id(g_hold_talk)=true; id(g_night_from)=22; id(g_night_to)=7; id(g_blank_idx)=0; id(g_factory_reset)=true;
+                    id(g_bright)=100; id(g_night)=false; id(g_show_weather)=false; id(g_show_climate)=false; id(g_watchface)=0; id(g_set_min)=5; id(g_night_from)=22; id(g_night_to)=7; id(g_blank_idx)=0; id(g_ss_idx)=1; id(g_factory_reset)=true;
                 - button.press: btn_restart
           - if: { condition: { lambda: 'return id(g_gesture) == 3 || id(g_gesture) == 1;' }, then: [ lambda: 'id(g_mode) = 15;', script.execute: ui_render ] }
     # === INFO (7) === any gesture = return to the settings list
@@ -2746,7 +2562,7 @@ interval:
           int secs[5] = {0, 15, 30, 60, 300};
           int bs = secs[id(g_blank_idx) % 5];
           if (bs > 0 && id(g_idle_ticks) * 2 >= bs) off = true;
-          bool exempt = id(g_va_active) || id(g_mode) == 3 || id(g_mode) == 4;
+          bool exempt = id(g_mode) == 3 || id(g_mode) == 4;
           if (exempt) off = false;
           id(g_want_off) = off;
           int ss = secs[id(g_ss_idx) % 5];
@@ -3076,40 +2892,6 @@ lvgl:
                 text: "Tap to keep"
                 text_font: font_artist
                 text_color: 0x6A7280
-      - obj:
-          id: va_dim
-          x: 0
-          y: 0
-          width: 360
-          height: 360
-          radius: 0
-          border_width: 0
-          bg_color: 0x000000
-          bg_opa: 100%
-          hidden: true
-      - arc:
-          id: va_frame
-          align: CENTER
-          width: 320
-          height: 320
-          arc_width: 2
-          min_value: 0
-          max_value: 100
-          value: 0
-          start_angle: 0
-          end_angle: 360
-          adjustable: false
-          arc_color: 0x0E5E54
-          indicator:
-            arc_opa: 0%
-          hidden: true
-      - label:
-          id: va_text
-          align: CENTER
-          text: ""
-          text_font: font_med
-          text_color: 0x5FF0D9
-          hidden: true
       # Volume overlay - on top_layer, so it shows on EVERY screen while turning
       - obj:
           id: vol_dim
@@ -3463,28 +3245,6 @@ lvgl:
             selected_index: 0
             hidden: true
         - roller:
-            id: asys_roller
-            align: CENTER
-            y: -14
-            width: 290
-            visible_row_count: 3
-            clickable: false
-            text_font: font_med
-            text_color: 0x9AA3B0
-            bg_opa: TRANSP
-            border_width: 0
-            selected:
-              text_color: 0x231803
-              bg_color: 0xF5B83D
-              bg_opa: COVER
-              radius: 14
-            options:
-              - "Wake word"
-              - "Beep wake word"
-              - "Hold to talk"
-            selected_index: 0
-            hidden: true
-        - roller:
             id: sys_roller
             align: CENTER
             y: -14
@@ -3524,7 +3284,6 @@ lvgl:
               bg_opa: COVER
               radius: 14
             options:
-              - "Assistant"
               - "Timer"
               - "Alarm"
               - "Volume"
