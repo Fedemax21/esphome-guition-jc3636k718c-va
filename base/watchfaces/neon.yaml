@@ -41,7 +41,7 @@ lvgl:
             radius: 176
             bg_opa: TRANSP
             border_width: 4
-            border_color: 0xFF2E88
+            border_color: 0x27F5E7
             border_opa: 60%
             clickable: false
             scrollable: false
@@ -53,7 +53,7 @@ lvgl:
             radius: 160
             bg_opa: TRANSP
             border_width: 4
-            border_color: 0x9A5BFF
+            border_color: 0x1403FF
             border_opa: 55%
             clickable: false
             scrollable: false
@@ -87,7 +87,7 @@ lvgl:
             y: -4
             text: "00"
             text_font: font_neon
-            text_color: 0xFF2E88
+            text_color: 0x27F5E7
         - label:   # MINUTES
             id: nf_mm
             align: CENTER
@@ -95,7 +95,7 @@ lvgl:
             y: -4
             text: "00"
             text_font: font_neon
-            text_color: 0x9A5BFF
+            text_color: 0x1403FF
         - label:   # date
             id: nf_date
             align: CENTER
