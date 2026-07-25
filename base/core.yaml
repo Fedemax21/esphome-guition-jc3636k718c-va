@@ -280,6 +280,11 @@ psram:
 logger:
   level: INFO   # less logging = less overhead (DEBUG was very noisy, esp. during VA)
 
+# TEMP diagnostic: reports free heap (incl. largest free block, useful for ESP_ERR_NO_MEM /
+# fragmentation) to the logs every 10s. Remove once the audio ESP_ERR_NO_MEM issue is solved.
+debug:
+  update_interval: 10s
+
 api:
 
 ota:
