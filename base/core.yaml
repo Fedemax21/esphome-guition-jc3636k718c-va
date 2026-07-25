@@ -711,6 +711,10 @@ globals:
     type: int
     restore_value: no
     initial_value: '0'
+  - id: g_hold_seq       # bumped on every normal-mode hold (deliberate confirm, e.g. thermostat on/off)
+    type: int
+    restore_value: no
+    initial_value: '0'
   - id: g_boot          # boot splash active (gates input until it hands off to the clock)
     type: bool
     restore_value: no
@@ -1912,6 +1916,9 @@ touchscreen:
           - if:   # tap -> bump a generic signal so the active screen can react (e.g. demo)
               condition: { lambda: 'return id(g_gesture) == 0;' }
               then: [ lambda: 'id(g_tap_seq)++;' ]
+          - if:   # hold -> same, but for screens that want a deliberate confirm (e.g. thermostat on/off)
+              condition: { lambda: 'return id(g_gesture) == 1;' }
+              then: [ lambda: 'id(g_hold_seq)++;' ]
           - if:   # swipe up -> controls (light tiles)
               condition:
                 lambda: 'return id(g_gesture) == 4;'
