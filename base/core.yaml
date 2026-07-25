@@ -278,9 +278,7 @@ psram:
   speed: 80MHz
 
 logger:
-  level: INFO   # less logging = less overhead (DEBUG was very noisy, esp. during VA)
-  logs:
-    debug: DEBUG   # TEMP: let the debug: component's heap reports through without going noisy globally
+  level: DEBUG   # TEMP (was INFO): needed so the debug: component's heap reports show up - revert once diagnosed
 
 # TEMP diagnostic: reports free heap (incl. largest free block, useful for ESP_ERR_NO_MEM /
 # fragmentation) to the logs every 10s. Remove once the audio ESP_ERR_NO_MEM issue is solved.
