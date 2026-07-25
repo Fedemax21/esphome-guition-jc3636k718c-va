@@ -2944,8 +2944,8 @@ lvgl:
       - animimg:
           id: ss_anim
           align: CENTER
-          width: 200
-          height: 200
+          width: 215
+          height: 215
           duration: 5800ms
           repeat_count: 65535
           auto_start: false
