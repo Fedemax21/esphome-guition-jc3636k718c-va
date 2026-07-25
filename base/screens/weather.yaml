@@ -78,35 +78,6 @@ font:
     bpp: 4
     glyphs: ["󰖙", "󰖔", "󰖕", "󰖑", "󰖝", "󰖓", "󰖖", "󰖗", "󰖘", "󰖐"]
 
-image:
-  - id: img_wx_sun0
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/sun0.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_partly0
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/partly0.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_moon0
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/moon0.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_cloud0
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/cloud0.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_rain0
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/rain0.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_storm0
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/storm0.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_snow0
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/snow0.png"
-    type: RGB565
-    transparency: alpha_channel
 
 script:
   - id: wx_render
@@ -175,27 +146,6 @@ script:
                 else if (s == "snowy" || s == "snowy-rainy" || s == "hail") k = "snow";
                 else k = "cloud";
                 id(g_wx_ikey) = k;
-            - lvgl.animimg.stop: wx_a_sun
-            - lvgl.animimg.stop: wx_a_partly
-            - lvgl.animimg.stop: wx_a_moon
-            - lvgl.animimg.stop: wx_a_cloud
-            - lvgl.animimg.stop: wx_a_rain
-            - lvgl.animimg.stop: wx_a_storm
-            - lvgl.animimg.stop: wx_a_snow
-            - lvgl.widget.hide: wx_a_sun
-            - lvgl.widget.hide: wx_a_partly
-            - lvgl.widget.hide: wx_a_moon
-            - lvgl.widget.hide: wx_a_cloud
-            - lvgl.widget.hide: wx_a_rain
-            - lvgl.widget.hide: wx_a_storm
-            - lvgl.widget.hide: wx_a_snow
-            - if: { condition: { lambda: 'return id(g_wx_ikey) == "sun";' }, then: [ lvgl.widget.show: wx_a_sun, lvgl.animimg.start: wx_a_sun ] }
-            - if: { condition: { lambda: 'return id(g_wx_ikey) == "partly";' }, then: [ lvgl.widget.show: wx_a_partly, lvgl.animimg.start: wx_a_partly ] }
-            - if: { condition: { lambda: 'return id(g_wx_ikey) == "moon";' }, then: [ lvgl.widget.show: wx_a_moon, lvgl.animimg.start: wx_a_moon ] }
-            - if: { condition: { lambda: 'return id(g_wx_ikey) == "cloud";' }, then: [ lvgl.widget.show: wx_a_cloud, lvgl.animimg.start: wx_a_cloud ] }
-            - if: { condition: { lambda: 'return id(g_wx_ikey) == "rain";' }, then: [ lvgl.widget.show: wx_a_rain, lvgl.animimg.start: wx_a_rain ] }
-            - if: { condition: { lambda: 'return id(g_wx_ikey) == "storm";' }, then: [ lvgl.widget.show: wx_a_storm, lvgl.animimg.start: wx_a_storm ] }
-            - if: { condition: { lambda: 'return id(g_wx_ikey) == "snow";' }, then: [ lvgl.widget.show: wx_a_snow, lvgl.animimg.start: wx_a_snow ] }
       - lvgl.widget.update: { id: wx_glow, hidden: !lambda 'return id(g_wx_n) <= 0;' }
       - lvgl.widget.update: { id: wx_d0, hidden: !lambda 'return 0 >= id(g_wx_n);', x: !lambda 'int n=id(g_wx_n); if(n<1)n=1; return (int) lroundf(140.0f * sinf(0 * 6.2831853f / n));', y: !lambda 'int n=id(g_wx_n); if(n<1)n=1; return (int) lroundf(-140.0f * cosf(0 * 6.2831853f / n));' }
       - lvgl.label.update:  { id: wx_d0, text: !lambda 'return id(g_wx_n) > 0 ? id(g_wx_icon)[0] : std::string("");' }
@@ -332,13 +282,6 @@ lvgl:
         - label: { id: wx_d4, align: CENTER, x: 0, y: 0, text: "", text_font: icons_wx, text_color: 0xDCE6F2, hidden: true }
         - label: { id: wx_d5, align: CENTER, x: 0, y: 0, text: "", text_font: icons_wx, text_color: 0xDCE6F2, hidden: true }
         - label: { id: wx_d6, align: CENTER, x: 0, y: 0, text: "", text_font: icons_wx, text_color: 0xDCE6F2, hidden: true }
-        - animimg: { id: wx_a_sun, align: CENTER, x: 0, y: -52, duration: 1000ms, repeat_count: 65535, auto_start: false, hidden: true, src: [ img_wx_sun0 ] }
-        - animimg: { id: wx_a_partly, align: CENTER, x: 0, y: -52, duration: 1000ms, repeat_count: 65535, auto_start: false, hidden: true, src: [ img_wx_partly0 ] }
-        - animimg: { id: wx_a_moon, align: CENTER, x: 0, y: -52, duration: 1000ms, repeat_count: 65535, auto_start: false, hidden: true, src: [ img_wx_moon0 ] }
-        - animimg: { id: wx_a_cloud, align: CENTER, x: 0, y: -52, duration: 1000ms, repeat_count: 65535, auto_start: false, hidden: true, src: [ img_wx_cloud0 ] }
-        - animimg: { id: wx_a_rain, align: CENTER, x: 0, y: -52, duration: 1000ms, repeat_count: 65535, auto_start: false, hidden: true, src: [ img_wx_rain0 ] }
-        - animimg: { id: wx_a_storm, align: CENTER, x: 0, y: -52, duration: 1000ms, repeat_count: 65535, auto_start: false, hidden: true, src: [ img_wx_storm0 ] }
-        - animimg: { id: wx_a_snow, align: CENTER, x: 0, y: -52, duration: 1000ms, repeat_count: 65535, auto_start: false, hidden: true, src: [ img_wx_snow0 ] }
         - label: { id: wx_day, align: CENTER, x: 0, y: -10, text: "", text_font: font_artist, text_color: 0x9AA6B2 }
         - label: { id: wx_htemp, align: CENTER, x: 0, y: 24, text: "--", text_font: montserrat_34, text_color: 0xFFFFFF }
         - label: { id: wx_cond, align: CENTER, x: 0, y: 62, text: "", text_font: font_med, text_color: 0xCFE0F2 }
