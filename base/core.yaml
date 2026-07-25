@@ -2907,8 +2907,10 @@ image:
     type: RGB565
 
 lvgl:
-  # A <25% buffer lands in FAST internal RAM (instead of slow PSRAM at the default 100%)
-  buffer_size: 24%
+  # A <25% buffer lands in FAST internal RAM (instead of slow PSRAM at the default 100%).
+  # Lowered from 24% -> 15%: the audio announcement pipeline (timer alarm) needs internal RAM
+  # too, and was failing with ESP_ERR_NO_MEM once the 8-tile controls + screensaver were added.
+  buffer_size: 15%
   displays:
     - main_display
   touchscreens:
