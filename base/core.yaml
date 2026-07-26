@@ -969,28 +969,69 @@ script:
                   entity_id: "${tile4_entity}"
                   position: !lambda 'return std::to_string((int) id(g_ctl_pos)[3]);'
       - if:
+          # Dragon Ball: the on/off entity (light.dragon_ball_principal) is a group that
+          # doesn't support colour - the hue has to go to the base light + each segment.
           condition: { lambda: 'return id(g_ctl_page) == 1 && id(g_ctl_sel) == 0;' }
           then:
             - homeassistant.action:
                 action: script.set_light_hue
                 data:
-                  entity_id: "${tile5_entity}"
+                  entity_id: "${tile5_color_1}"
+                  hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[4]);'
+            - homeassistant.action:
+                action: script.set_light_hue
+                data:
+                  entity_id: "${tile5_color_2}"
+                  hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[4]);'
+            - homeassistant.action:
+                action: script.set_light_hue
+                data:
+                  entity_id: "${tile5_color_3}"
+                  hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[4]);'
+            - homeassistant.action:
+                action: script.set_light_hue
+                data:
+                  entity_id: "${tile5_color_4}"
+                  hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[4]);'
+            - homeassistant.action:
+                action: script.set_light_hue
+                data:
+                  entity_id: "${tile5_color_5}"
+                  hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[4]);'
+            - homeassistant.action:
+                action: script.set_light_hue
+                data:
+                  entity_id: "${tile5_color_6}"
                   hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[4]);'
       - if:
+          # Reactiva: same pattern - light.reactiva_principal (on/off group) has no colour,
+          # hue goes to the base light + segment.
           condition: { lambda: 'return id(g_ctl_page) == 1 && id(g_ctl_sel) == 1;' }
           then:
             - homeassistant.action:
                 action: script.set_light_hue
                 data:
-                  entity_id: "${tile6_entity}"
+                  entity_id: "${tile6_color_1}"
+                  hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[5]);'
+            - homeassistant.action:
+                action: script.set_light_hue
+                data:
+                  entity_id: "${tile6_color_2}"
                   hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[5]);'
       - if:
+          # Auriculares: same pattern - light.auriculares1 (on/off group) has no colour,
+          # hue goes to the base light + segment.
           condition: { lambda: 'return id(g_ctl_page) == 1 && id(g_ctl_sel) == 2;' }
           then:
             - homeassistant.action:
                 action: script.set_light_hue
                 data:
-                  entity_id: "${tile7_entity}"
+                  entity_id: "${tile7_color_1}"
+                  hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[6]);'
+            - homeassistant.action:
+                action: script.set_light_hue
+                data:
+                  entity_id: "${tile7_color_2}"
                   hue: !lambda 'return std::to_string((int) id(g_ctl_hue)[6]);'
       - if:
           condition: { lambda: 'return id(g_ctl_page) == 1 && id(g_ctl_sel) == 3;' }
