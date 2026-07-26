@@ -57,6 +57,8 @@ Everything is navigated with **swipes + taps on the screen** and the **rotary kn
 
 > Optional screens (player, timer, games, weather, thermostat, sensors, demo) are pickable - choose which compile in and their order; see [Configuration](https://github.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/wiki/Configuration).
 
+> **Heads up on combining many optional screens + a large screensaver/watchface set:** the timer alarm sound (`ESP_ERR_NO_MEM` in `speaker_media_player.pipeline`) can fail if the compiled firmware is under heavy flash/RAM pressure - large bitmap animations (many frames, or a big custom font rendered at a large size) are the usual culprit, since LVGL needs a temporary draw buffer for each one and that can starve the audio pipeline. If you hit this: drop a screen or two, or shrink an animation's frame count/resolution, recompile, and confirm the alarm still plays. `base/screens/weather.yaml`'s icon was already switched from a 56-image bitmap animation to a lightweight font glyph for this reason.
+
 ## Watchfaces
 
 The home screen has a **selectable look**. Open **Settings → Home → Watchface** and the knob previews each face live, full-screen - tap to keep. **Classic** is built in; **Neon** (big neon digits), **Minecraft** (a blocky day/night scene) and a heavily-commented **Demo** template are optional files you switch on in your config, and you can copy Demo to build your own (see [Configuration](https://github.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/wiki/Configuration)).
