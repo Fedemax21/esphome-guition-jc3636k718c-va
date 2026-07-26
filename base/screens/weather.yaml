@@ -63,9 +63,6 @@ globals:
   - id: g_wx_lastcond
     type: std::string
     restore_value: no
-  - id: g_wx_ikey
-    type: std::string
-    restore_value: no
   - id: g_wx_gpos
     type: float
     restore_value: no
@@ -78,231 +75,6 @@ font:
     bpp: 4
     glyphs: ["󰖙", "󰖔", "󰖕", "󰖑", "󰖝", "󰖓", "󰖖", "󰖗", "󰖘", "󰖐"]
 
-image:
-  - id: img_wx_sun0
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/sun0.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_sun1
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/sun1.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_sun2
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/sun2.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_sun3
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/sun3.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_sun4
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/sun4.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_sun5
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/sun5.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_sun6
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/sun6.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_sun7
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/sun7.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_partly0
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/partly0.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_partly1
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/partly1.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_partly2
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/partly2.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_partly3
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/partly3.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_partly4
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/partly4.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_partly5
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/partly5.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_partly6
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/partly6.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_partly7
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/partly7.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_moon0
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/moon0.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_moon1
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/moon1.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_moon2
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/moon2.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_moon3
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/moon3.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_moon4
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/moon4.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_moon5
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/moon5.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_moon6
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/moon6.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_moon7
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/moon7.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_cloud0
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/cloud0.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_cloud1
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/cloud1.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_cloud2
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/cloud2.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_cloud3
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/cloud3.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_cloud4
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/cloud4.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_cloud5
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/cloud5.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_cloud6
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/cloud6.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_cloud7
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/cloud7.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_rain0
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/rain0.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_rain1
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/rain1.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_rain2
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/rain2.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_rain3
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/rain3.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_rain4
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/rain4.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_rain5
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/rain5.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_rain6
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/rain6.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_rain7
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/rain7.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_storm0
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/storm0.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_storm1
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/storm1.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_storm2
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/storm2.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_storm3
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/storm3.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_storm4
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/storm4.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_storm5
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/storm5.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_storm6
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/storm6.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_storm7
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/storm7.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_snow0
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/snow0.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_snow1
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/snow1.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_snow2
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/snow2.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_snow3
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/snow3.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_snow4
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/snow4.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_snow5
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/snow5.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_snow6
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/snow6.png"
-    type: RGB565
-    transparency: alpha_channel
-  - id: img_wx_snow7
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/snow7.png"
-    type: RGB565
-    transparency: alpha_channel
 
 script:
   - id: wx_render
@@ -360,38 +132,21 @@ script:
       - if:
           condition: { lambda: 'return id(g_wx_sel) != id(g_wx_lastcond);' }
           then:
-            - lambda: |-
-                id(g_wx_lastcond) = id(g_wx_sel);
-                std::string s = id(g_wx_sel), k;
-                if (s == "sunny") k = "sun";
-                else if (s == "clear-night") k = "moon";
-                else if (s == "partlycloudy") k = "partly";
-                else if (s == "rainy" || s == "pouring") k = "rain";
-                else if (s == "lightning" || s == "lightning-rainy") k = "storm";
-                else if (s == "snowy" || s == "snowy-rainy" || s == "hail") k = "snow";
-                else k = "cloud";
-                id(g_wx_ikey) = k;
-            - lvgl.animimg.stop: wx_a_sun
-            - lvgl.animimg.stop: wx_a_partly
-            - lvgl.animimg.stop: wx_a_moon
-            - lvgl.animimg.stop: wx_a_cloud
-            - lvgl.animimg.stop: wx_a_rain
-            - lvgl.animimg.stop: wx_a_storm
-            - lvgl.animimg.stop: wx_a_snow
-            - lvgl.widget.hide: wx_a_sun
-            - lvgl.widget.hide: wx_a_partly
-            - lvgl.widget.hide: wx_a_moon
-            - lvgl.widget.hide: wx_a_cloud
-            - lvgl.widget.hide: wx_a_rain
-            - lvgl.widget.hide: wx_a_storm
-            - lvgl.widget.hide: wx_a_snow
-            - if: { condition: { lambda: 'return id(g_wx_ikey) == "sun";' }, then: [ lvgl.widget.show: wx_a_sun, lvgl.animimg.start: wx_a_sun ] }
-            - if: { condition: { lambda: 'return id(g_wx_ikey) == "partly";' }, then: [ lvgl.widget.show: wx_a_partly, lvgl.animimg.start: wx_a_partly ] }
-            - if: { condition: { lambda: 'return id(g_wx_ikey) == "moon";' }, then: [ lvgl.widget.show: wx_a_moon, lvgl.animimg.start: wx_a_moon ] }
-            - if: { condition: { lambda: 'return id(g_wx_ikey) == "cloud";' }, then: [ lvgl.widget.show: wx_a_cloud, lvgl.animimg.start: wx_a_cloud ] }
-            - if: { condition: { lambda: 'return id(g_wx_ikey) == "rain";' }, then: [ lvgl.widget.show: wx_a_rain, lvgl.animimg.start: wx_a_rain ] }
-            - if: { condition: { lambda: 'return id(g_wx_ikey) == "storm";' }, then: [ lvgl.widget.show: wx_a_storm, lvgl.animimg.start: wx_a_storm ] }
-            - if: { condition: { lambda: 'return id(g_wx_ikey) == "snow";' }, then: [ lvgl.widget.show: wx_a_snow, lvgl.animimg.start: wx_a_snow ] }
+            - lambda: 'id(g_wx_lastcond) = id(g_wx_sel);'
+            - lvgl.label.update:
+                id: wx_icon
+                text: !lambda |-
+                  std::string s = id(g_wx_sel);
+                  if (s == "sunny") return std::string("󰖙");
+                  if (s == "clear-night") return std::string("󰖔");
+                  if (s == "partlycloudy") return std::string("󰖕");
+                  if (s == "fog") return std::string("󰖑");
+                  if (s == "windy" || s == "windy-variant") return std::string("󰖝");
+                  if (s == "lightning" || s == "lightning-rainy") return std::string("󰖓");
+                  if (s == "pouring") return std::string("󰖖");
+                  if (s == "rainy") return std::string("󰖗");
+                  if (s == "snowy" || s == "snowy-rainy" || s == "hail") return std::string("󰖘");
+                  return std::string("󰖐");
       - lvgl.widget.update: { id: wx_glow, hidden: !lambda 'return id(g_wx_n) <= 0;' }
       - lvgl.widget.update: { id: wx_d0, hidden: !lambda 'return 0 >= id(g_wx_n);', x: !lambda 'int n=id(g_wx_n); if(n<1)n=1; return (int) lroundf(140.0f * sinf(0 * 6.2831853f / n));', y: !lambda 'int n=id(g_wx_n); if(n<1)n=1; return (int) lroundf(-140.0f * cosf(0 * 6.2831853f / n));' }
       - lvgl.label.update:  { id: wx_d0, text: !lambda 'return id(g_wx_n) > 0 ? id(g_wx_icon)[0] : std::string("");' }
@@ -520,6 +275,7 @@ lvgl:
       widgets:
         - obj: { id: wx_bg, align: CENTER, x: 0, y: 0, width: 360, height: 360, radius: 0, bg_color: 0x1C2838, bg_opa: COVER, border_width: 0 }
         - obj: { id: wx_ring_out, align: CENTER, width: 348, height: 348, radius: 174, bg_opa: TRANSP, border_width: 2, border_color: 0x33455C, border_opa: 55%, clickable: false, scrollable: false }
+        - label: { id: wx_icon, align: CENTER, x: 0, y: -52, text: "", text_font: icons_wx, text_color: 0xDCE6F2 }
         - obj: { id: wx_glow, x: 152, y: 12, width: 56, height: 56, radius: 28, bg_color: 0xCAD6E8, bg_opa: 30%, border_width: 0, hidden: true }
         - label: { id: wx_d0, align: CENTER, x: 0, y: 0, text: "", text_font: icons_wx, text_color: 0xDCE6F2, hidden: true }
         - label: { id: wx_d1, align: CENTER, x: 0, y: 0, text: "", text_font: icons_wx, text_color: 0xDCE6F2, hidden: true }
@@ -528,13 +284,6 @@ lvgl:
         - label: { id: wx_d4, align: CENTER, x: 0, y: 0, text: "", text_font: icons_wx, text_color: 0xDCE6F2, hidden: true }
         - label: { id: wx_d5, align: CENTER, x: 0, y: 0, text: "", text_font: icons_wx, text_color: 0xDCE6F2, hidden: true }
         - label: { id: wx_d6, align: CENTER, x: 0, y: 0, text: "", text_font: icons_wx, text_color: 0xDCE6F2, hidden: true }
-        - animimg: { id: wx_a_sun, align: CENTER, x: 0, y: -52, duration: 1400ms, repeat_count: 65535, auto_start: false, hidden: true, src: [ img_wx_sun0, img_wx_sun1, img_wx_sun2, img_wx_sun3, img_wx_sun4, img_wx_sun5, img_wx_sun6, img_wx_sun7 ] }
-        - animimg: { id: wx_a_partly, align: CENTER, x: 0, y: -52, duration: 1400ms, repeat_count: 65535, auto_start: false, hidden: true, src: [ img_wx_partly0, img_wx_partly1, img_wx_partly2, img_wx_partly3, img_wx_partly4, img_wx_partly5, img_wx_partly6, img_wx_partly7 ] }
-        - animimg: { id: wx_a_moon, align: CENTER, x: 0, y: -52, duration: 1400ms, repeat_count: 65535, auto_start: false, hidden: true, src: [ img_wx_moon0, img_wx_moon1, img_wx_moon2, img_wx_moon3, img_wx_moon4, img_wx_moon5, img_wx_moon6, img_wx_moon7 ] }
-        - animimg: { id: wx_a_cloud, align: CENTER, x: 0, y: -52, duration: 1400ms, repeat_count: 65535, auto_start: false, hidden: true, src: [ img_wx_cloud0, img_wx_cloud1, img_wx_cloud2, img_wx_cloud3, img_wx_cloud4, img_wx_cloud5, img_wx_cloud6, img_wx_cloud7 ] }
-        - animimg: { id: wx_a_rain, align: CENTER, x: 0, y: -52, duration: 1400ms, repeat_count: 65535, auto_start: false, hidden: true, src: [ img_wx_rain0, img_wx_rain1, img_wx_rain2, img_wx_rain3, img_wx_rain4, img_wx_rain5, img_wx_rain6, img_wx_rain7 ] }
-        - animimg: { id: wx_a_storm, align: CENTER, x: 0, y: -52, duration: 1400ms, repeat_count: 65535, auto_start: false, hidden: true, src: [ img_wx_storm0, img_wx_storm1, img_wx_storm2, img_wx_storm3, img_wx_storm4, img_wx_storm5, img_wx_storm6, img_wx_storm7 ] }
-        - animimg: { id: wx_a_snow, align: CENTER, x: 0, y: -52, duration: 1400ms, repeat_count: 65535, auto_start: false, hidden: true, src: [ img_wx_snow0, img_wx_snow1, img_wx_snow2, img_wx_snow3, img_wx_snow4, img_wx_snow5, img_wx_snow6, img_wx_snow7 ] }
         - label: { id: wx_day, align: CENTER, x: 0, y: -10, text: "", text_font: font_artist, text_color: 0x9AA6B2 }
         - label: { id: wx_htemp, align: CENTER, x: 0, y: 24, text: "--", text_font: montserrat_34, text_color: 0xFFFFFF }
         - label: { id: wx_cond, align: CENTER, x: 0, y: 62, text: "", text_font: font_med, text_color: 0xCFE0F2 }
