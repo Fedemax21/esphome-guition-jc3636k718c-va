@@ -63,9 +63,6 @@ globals:
   - id: g_wx_lastcond
     type: std::string
     restore_value: no
-  - id: g_wx_ikey
-    type: std::string
-    restore_value: no
   - id: g_wx_gpos
     type: float
     restore_value: no
@@ -75,6 +72,14 @@ font:
   - file: "https://github.com/Templarian/MaterialDesign-Webfont/raw/v7.4.47/fonts/materialdesignicons-webfont.ttf"
     id: icons_wx
     size: 30
+    bpp: 4
+    glyphs: ["󰖙", "󰖔", "󰖕", "󰖑", "󰖝", "󰖓", "󰖖", "󰖗", "󰖘", "󰖐"]
+  # Big centre icon - same 10-glyph set as icons_wx, just larger. Font glyphs cost
+  # negligible RAM at runtime (unlike the 56-image bitmap animation this replaces -
+  # that exhausted the memory the audio pipeline needs for the timer alarm sound).
+  - file: "https://github.com/Templarian/MaterialDesign-Webfont/raw/v7.4.47/fonts/materialdesignicons-webfont.ttf"
+    id: icons_wx_big
+    size: 72
     bpp: 4
     glyphs: ["󰖙", "󰖔", "󰖕", "󰖑", "󰖝", "󰖓", "󰖖", "󰖗", "󰖘", "󰖐"]
 
@@ -135,17 +140,21 @@ script:
       - if:
           condition: { lambda: 'return id(g_wx_sel) != id(g_wx_lastcond);' }
           then:
-            - lambda: |-
-                id(g_wx_lastcond) = id(g_wx_sel);
-                std::string s = id(g_wx_sel), k;
-                if (s == "sunny") k = "sun";
-                else if (s == "clear-night") k = "moon";
-                else if (s == "partlycloudy") k = "partly";
-                else if (s == "rainy" || s == "pouring") k = "rain";
-                else if (s == "lightning" || s == "lightning-rainy") k = "storm";
-                else if (s == "snowy" || s == "snowy-rainy" || s == "hail") k = "snow";
-                else k = "cloud";
-                id(g_wx_ikey) = k;
+            - lambda: 'id(g_wx_lastcond) = id(g_wx_sel);'
+            - lvgl.label.update:
+                id: wx_icon
+                text: !lambda |-
+                  std::string s = id(g_wx_sel);
+                  if (s == "sunny") return std::string("󰖙");
+                  if (s == "clear-night") return std::string("󰖔");
+                  if (s == "partlycloudy") return std::string("󰖕");
+                  if (s == "fog") return std::string("󰖑");
+                  if (s == "windy" || s == "windy-variant") return std::string("󰖝");
+                  if (s == "lightning" || s == "lightning-rainy") return std::string("󰖓");
+                  if (s == "pouring") return std::string("󰖖");
+                  if (s == "rainy") return std::string("󰖗");
+                  if (s == "snowy" || s == "snowy-rainy" || s == "hail") return std::string("󰖘");
+                  return std::string("󰖐");
       - lvgl.widget.update: { id: wx_glow, hidden: !lambda 'return id(g_wx_n) <= 0;' }
       - lvgl.widget.update: { id: wx_d0, hidden: !lambda 'return 0 >= id(g_wx_n);', x: !lambda 'int n=id(g_wx_n); if(n<1)n=1; return (int) lroundf(140.0f * sinf(0 * 6.2831853f / n));', y: !lambda 'int n=id(g_wx_n); if(n<1)n=1; return (int) lroundf(-140.0f * cosf(0 * 6.2831853f / n));' }
       - lvgl.label.update:  { id: wx_d0, text: !lambda 'return id(g_wx_n) > 0 ? id(g_wx_icon)[0] : std::string("");' }
@@ -267,12 +276,6 @@ interval:
                   lv_obj_set_pos(id(wx_glow), 180 + (int) lroundf(rx) - 28, 180 + (int) lroundf(ry) - 28);
                 }
 
-image:
-  - id: img_wx_sun0
-    file: "https://raw.githubusercontent.com/MichalZaniewicz/esphome-guition-jc3636k718c-va/main/assets/sprites/weather/sun0.png"
-    type: RGB565
-    transparency: alpha_channel
-
 lvgl:
   pages:
     - id: page_weather
@@ -280,7 +283,7 @@ lvgl:
       widgets:
         - obj: { id: wx_bg, align: CENTER, x: 0, y: 0, width: 360, height: 360, radius: 0, bg_color: 0x1C2838, bg_opa: COVER, border_width: 0 }
         - obj: { id: wx_ring_out, align: CENTER, width: 348, height: 348, radius: 174, bg_opa: TRANSP, border_width: 2, border_color: 0x33455C, border_opa: 55%, clickable: false, scrollable: false }
-        - image: { id: wx_icon, align: CENTER, x: 0, y: -52, src: img_wx_sun0 }
+        - label: { id: wx_icon, align: CENTER, x: 0, y: -52, text: "", text_font: icons_wx_big, text_color: 0xDCE6F2 }
         - obj: { id: wx_glow, x: 152, y: 12, width: 56, height: 56, radius: 28, bg_color: 0xCAD6E8, bg_opa: 30%, border_width: 0, hidden: true }
         - label: { id: wx_d0, align: CENTER, x: 0, y: 0, text: "", text_font: icons_wx, text_color: 0xDCE6F2, hidden: true }
         - label: { id: wx_d1, align: CENTER, x: 0, y: 0, text: "", text_font: icons_wx, text_color: 0xDCE6F2, hidden: true }
