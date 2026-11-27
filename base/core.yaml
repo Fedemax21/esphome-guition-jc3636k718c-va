@@ -545,7 +545,11 @@ globals:
     type: float
     restore_value: no
     initial_value: '0.0'
-  - id: g_chg_anim     # frame of the battery "filling" animation while charging (0..4)
+  - id: g_batt_chg_changed   # one-shot: g_charging flipped on the last ADC sample -> show the toast
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: g_chg_anim    # frame of the battery "filling" animation while charging (0..4)
     type: int
     restore_value: no
     initial_value: '0'
@@ -883,6 +887,15 @@ script:
       - lvgl.widget.hide: vol_arc
       - lvgl.widget.hide: vol_label
       - lambda: 'id(g_vol_shown) = false;'
+  # Brief charging-state toast (top_layer) - purely informational, hides itself after 2.5 s.
+  - id: batt_toast
+    mode: restart
+    then:
+      - lvgl.widget.show: batt_toast_box
+      - lvgl.widget.show: batt_toast_text
+      - delay: 2500ms
+      - lvgl.widget.hide: batt_toast_box
+      - lvgl.widget.hide: batt_toast_text
   # Immediately hides the volume overlay (after tapping it) - consumes the click
   - id: vol_hide_now
     then:
@@ -1093,7 +1106,11 @@ script:
                         - if:
                             condition: { lambda: 'return id(g_mode) == 1;' }
                             then: [lvgl.page.show: { id: page_mode, animation: move_top, time: 250ms }]
-                            else: [lvgl.page.show: { id: page_mode, animation: fade_in, time: 250ms }]
+                            else:
+                              - if:   # battery glance comes down from the top (swipe ↓)
+                                  condition: { lambda: 'return id(g_mode) == 23;' }
+                                  then: [lvgl.page.show: { id: page_mode, animation: move_bottom, time: 250ms }]
+                                  else: [lvgl.page.show: { id: page_mode, animation: fade_in, time: 250ms }]
             - lambda: 'id(g_cur_page) = (id(g_mode)==0||id(g_mode)==33)?0:(id(g_mode)==5)?2:(id(g_mode)==10)?3:1;'
       - if:
           condition:
@@ -1239,7 +1256,7 @@ script:
             - lvgl.label.update:
                 id: ui_sub
                 text: !lambda |-
-                  if (id(g_mode) == 23) { char b[24]; snprintf(b, sizeof(b), "%.2f V", id(batt_volt).state); return std::string(b); }
+                  if (id(g_mode) == 23) { char b[40]; snprintf(b, sizeof(b), "%.2f V\n%s", id(batt_volt).state, id(g_charging) ? "Cargando" : "En batería"); return std::string(b); }
                   if (id(g_mode) == 31) { std::string l = (id(g_wcur_n) > 0) ? id(g_wopt_label)[id(g_wcur_opts)[id(g_wopt_idx)]] : std::string(""); return l + "?\ntap = yes"; }
                   if (id(g_mode) == 9) return std::string("Restart?\ntap = yes");
                   if (id(g_mode) == 22) return std::string("Factory reset?\ntap = yes");
@@ -1265,7 +1282,7 @@ script:
                   if (m == 17) return std::string("WIDGETS");
                   if (m == 30) return id(g_wcur_name);
                   if (m == 31) return std::string("CONFIRM");
-                  if (m == 23) return std::string("BATTERY");
+                  if (m == 23) return std::string("BATERÍA");
                   if (m == 24) return std::string("SCREEN OFF");
                   if (m == 27) return std::string("SCREENSAVER");
                   if (m == 25) return std::string("NIGHT FROM");
@@ -1561,10 +1578,22 @@ sensor:
           bool rising = (prev > 0.1f) && (v - prev > 0.010f);  // voltage rising = charging
           bool high   = (v >= 4.13f);                          // on battery under load max ~4.10 -> only USB holds ≥4.13
           bool low    = (v < 4.05f);                           // clearly on battery
+          bool was_charging = id(g_charging);
           if (high || rising) id(g_charging) = true;
           else if (low)       id(g_charging) = false;
           // 4.05-4.13 zone without a rise: keep the previous state (hysteresis, no flicker)
+          // toast only on a real transition: not on the first sample after boot, not under the splash
+          if (id(g_charging) != was_charging && prev > 0.1f && !id(g_boot)) id(g_batt_chg_changed) = true;
       - script.execute: batt_render
+      - if:   # brief "Cargando" / "En batería" toast on a plug/unplug transition (auto-hides)
+          condition: { lambda: 'return id(g_batt_chg_changed);' }
+          then:
+            - lambda: 'id(g_batt_chg_changed) = false;'
+            - lvgl.label.update:
+                id: batt_toast_text
+                text: !lambda 'return id(g_charging) ? std::string("Cargando") : std::string("En batería");'
+                text_color: !lambda 'return id(g_charging) ? lv_color_hex(0x35C759) : lv_color_hex(0x9FC7BE);'
+            - script.execute: batt_toast
 
 # Push-to-talk: screen TAP (handled in touchscreen: on_release). Swipe = next/prev.
 # Eventually the wake word (micro_wake_word) will be better.
@@ -1967,11 +1996,11 @@ touchscreen:
                 - lambda: 'id(g_mode) = 10; id(g_ctl_sel) = -1; id(g_ctl_page) = 0;'
                 - script.execute: ui_render
                 - script.execute: ctl_render
-          - if:   # swipe down -> settings (list)
+          - if:   # swipe down -> battery glance (%, voltage, charging) - replaces the old settings list
               condition:
                 lambda: 'return id(g_gesture) == 5;'
               then:
-                - lambda: 'id(g_mode) = 5; id(g_set_idx) = 0;'
+                - lambda: 'id(g_mode) = 23;'
                 - script.execute: ui_render
           # Horizontal carousel: swipe steps through g_order (built from screen_order at boot),
           # wrapping around. Each screen shows itself via show_base / its nav handler.
@@ -2246,11 +2275,11 @@ touchscreen:
         condition: { lambda: 'return id(g_mode0) == 25 || id(g_mode0) == 26;' }
         then:
           - if: { condition: { lambda: 'return id(g_gesture) >= 0;' }, then: [ lambda: 'id(g_mode) = 11;', script.execute: ui_render ] }
-    # === BATTERY (23) === any gesture = return to System
+    # === BATTERY (23) === entered by swipe-down; any gesture = back to the carousel (slides up)
     - if:
         condition: { lambda: 'return id(g_mode0) == 23;' }
         then:
-          - if: { condition: { lambda: 'return id(g_gesture) >= 0;' }, then: [ lambda: 'id(g_mode) = 15;', script.execute: ui_render ] }
+          - if: { condition: { lambda: 'return id(g_gesture) >= 0;' }, then: [ lambda: 'id(g_exit_anim) = 2; id(g_mode) = 0;', script.execute: ui_render ] }
     # === FACTORY confirm (22) === tap=YES (reset+restart); right/hold=NO
     - if:
         condition: { lambda: 'return id(g_mode0) == 22;' }
@@ -3051,6 +3080,27 @@ lvgl:
           text: "50%"
           text_color: 0x5FF0D9
           text_font: montserrat_20
+      # Charging-state toast - shows briefly on plug/unplug, on every screen (script batt_toast)
+      - obj:
+          id: batt_toast_box
+          align: TOP_MID
+          y: 14
+          width: 170
+          height: 38
+          radius: 14
+          bg_color: 0x101614
+          bg_opa: 85%
+          border_width: 0
+          clickable: false
+          scrollable: false
+          hidden: true
+      - label:
+          id: batt_toast_text
+          align: TOP_MID
+          y: 22
+          hidden: true
+          text: ""
+          text_font: font_med
       # Screensaver overlay - idle GIF (top_layer, so it covers whatever screen was showing)
       - obj:
           id: ss_bg
