@@ -1,0 +1,529 @@
+# 3D printer status - optional carousel screen (base id 13, name "printer" in screen_order).
+#
+# Read-only view of a Bambu Lab printer through Home Assistant (the official/HACS Bambu Lab
+# integration already exposes everything as entities - no MQTT/TLS on the device). Nothing on
+# this screen controls the printer.
+#
+#   Printing   -> progress arc + %, time left, ETA, layer, nozzle/bed temps, job name.
+#                 The LED ring fills with the progress, but only while the screen is awake.
+#   Finished   -> wakes the screen, jumps here and keeps it on for printer_done_hold seconds
+#                 (or until a new print starts / you swipe away). Green ring while it lasts.
+#   Error      -> the ring pulses red even with the screen off (it does NOT wake the screen).
+#                 Wake it and you land here with the message. Clears when HA clears the error.
+#   Auto-switch -> a print starting jumps here; while printing, the knob falls asleep on this
+#                 screen so the first thing you see when you wake it is the print.
+#
+# Hooks into the core only through the shared globals: g_present / g_base / g_nav_req /
+# g_nav_anim (carousel), g_keep_awake (no auto-off), g_ring_ext / g_ring_ext_val (ring).
+#
+# Remove it: drop this file from the package "files:" list (and "printer" from screen_order).
+
+substitutions:
+  printer_name: "X2D"
+  printer_state_entity: sensor.x2d_estado_de_la_impresion         # gcode state: idle/prepare/running/pause/finish/failed/offline
+  printer_stage_entity: sensor.x2d_estado_actual                  # detailed stage (printing, auto_bed_leveling, paused_*...)
+  printer_progress_entity: sensor.x2d_progreso_de_la_impresion    # %
+  printer_remaining_entity: sensor.x2d_tiempo_restante            # hours (float)
+  printer_layer_entity: sensor.x2d_capa_actual
+  printer_layers_entity: sensor.x2d_cantidad_total_de_capas
+  printer_nozzle_entity: sensor.x2d_temperatura_de_la_boquilla
+  printer_bed_entity: sensor.x2d_temperatura_de_la_cama
+  printer_job_entity: sensor.x2d_nombre_de_la_tarea
+  printer_error_entity: binary_sensor.x2d_error_de_la_impresion   # on = print error
+  printer_hms_entity: binary_sensor.x2d_errores_hms               # its "1-Error" attribute = readable error text
+  printer_power_entity: switch.zapatilla                          # smart plug feeding the printer (off = "Apagada")
+  printer_done_hold: "300"                                        # seconds the "finished" view keeps the screen on
+
+esphome:
+  on_boot:
+    - priority: 655
+      then:
+        - lambda: 'id(g_present)[13] = true;'   # register the printer screen
+
+globals:
+  - id: g_pr_state       # raw gcode state from HA
+    type: std::string
+    restore_value: no
+  - id: g_pr_stage       # raw detailed stage
+    type: std::string
+    restore_value: no
+  - id: g_pr_job
+    type: std::string
+    restore_value: no
+  - id: g_pr_hms         # readable HMS error text (attribute 1-Error)
+    type: std::string
+    restore_value: no
+  - id: g_pr_err_bin     # printer error binary_sensor is on
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: g_pr_power       # smart plug: -1 unknown, 0 off, 1 on
+    type: int
+    restore_value: no
+    initial_value: '-1'
+  - id: g_pr_prog
+    type: float
+    restore_value: no
+    initial_value: 'NAN'
+  - id: g_pr_rem_h
+    type: float
+    restore_value: no
+    initial_value: 'NAN'
+  - id: g_pr_layer
+    type: float
+    restore_value: no
+    initial_value: 'NAN'
+  - id: g_pr_layers
+    type: float
+    restore_value: no
+    initial_value: 'NAN'
+  - id: g_pr_noz
+    type: float
+    restore_value: no
+    initial_value: 'NAN'
+  - id: g_pr_bed
+    type: float
+    restore_value: no
+    initial_value: 'NAN'
+  - id: g_pr_view        # 0=off 1=idle 2=preparing 3=printing 4=paused 5=finished 6=error (-1 = not evaluated yet)
+    type: int
+    restore_value: no
+    initial_value: '-1'
+  - id: g_pr_ev          # one-shot event from pr_eval: 0 none, 1 print started, 2 finished, 3 error appeared
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: g_pr_hold        # seconds left of the "finished" keep-awake
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: g_pr_done_at     # local time the print finished ("HH:MM")
+    type: std::string
+    restore_value: no
+  - id: g_pr_asleep_prev
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: g_pr_ring_prev
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: g_pr_park        # one-shot from the sleep watcher: park the carousel on this screen
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: g_pr_tick        # 1 s counter (periodic ETA refresh)
+    type: int
+    restore_value: no
+    initial_value: '0'
+
+script:
+  # Work out the view from the latest HA values and detect the transitions we react to.
+  - id: pr_eval
+    then:
+      - lambda: |-
+          const std::string &st = id(g_pr_state), &sg = id(g_pr_stage);
+          bool paused_err = sg.rfind("paused_", 0) == 0 && sg != "paused_user" && sg != "paused_user_gcode";
+          int v;
+          if (id(g_pr_power) == 0) v = 0;
+          else if (st.empty() || st == "offline" || st == "unknown" || st == "unavailable") v = 0;
+          else if (st == "failed" || id(g_pr_err_bin) || paused_err) v = 6;
+          else if (st == "finish") v = 5;
+          else if (st == "pause") v = 4;
+          else if (st == "running") v = 3;
+          else if (st == "prepare" || st == "init" || st == "slicing") v = 2;
+          else v = 1;
+          int pv = id(g_pr_view);
+          bool active  = (v >= 2 && v <= 4);
+          bool was_act = (pv >= 2 && pv <= 4);
+          int ev = 0;
+          // HA pushes every entity one by one right after (re)connecting: ignore transitions for the
+          // first 20 s after boot so a print already in progress doesn't look like "just started".
+          bool settled = millis() > 20000 && !id(g_boot) && pv >= 0;
+          if (settled && v != pv) {
+            if (v == 6) ev = 3;
+            else if (v == 5 && was_act) ev = 2;
+            else if (active && !was_act && pv != 6) ev = 1;
+          }
+          if (v != 5) id(g_pr_hold) = 0;                  // a new print / error / power-off ends the "done" hold
+          if (ev == 2) {
+            id(g_pr_hold) = ${printer_done_hold};
+            auto t = id(ha_time).now();
+            id(g_pr_done_at) = t.is_valid() ? t.strftime("%H:%M") : std::string("");
+          }
+          id(g_pr_view) = v;
+          id(g_pr_ev) = ev;
+          id(g_keep_awake) = id(g_pr_hold) > 0;
+      - if:   # finished -> wake the screen first, then jump here
+          condition: { lambda: 'return id(g_pr_ev) == 2;' }
+          then: [ script.execute: pr_wake ]
+      - if:   # started / finished / error -> show this screen (error does not wake the display)
+          condition: { lambda: 'return id(g_pr_ev) != 0;' }
+          then:
+            - lambda: 'id(g_pr_ev) = 0;'
+            - script.execute: pr_goto
+      - script.execute: pr_ring
+      - if:
+          condition: { lambda: 'return id(g_base) == 13;' }
+          then: [ script.execute: pr_render ]
+
+  # Turn the display back on (same as a touch wake, without consuming the next gesture).
+  - id: pr_wake
+    then:
+      - if:
+          condition: { lambda: 'return id(g_disp_off);' }
+          then:
+            - light.turn_on: { id: backlight_light, brightness: !lambda 'return id(g_bright) / 100.0f;' }
+            - lambda: 'id(g_disp_off) = false;'
+      - if:
+          condition: { lambda: 'return id(g_ss_active);' }
+          then: [ script.execute: ss_hide ]
+      - lambda: 'id(g_idle_ticks) = 0;'
+
+  # Switch the carousel to this screen. Never interrupts the timer/alarm (modes 1-4).
+  - id: pr_goto
+    then:
+      - if:
+          condition: { lambda: 'return !id(g_boot) && (id(g_mode) == 0 || id(g_mode) == 10 || id(g_mode) == 23) && !(id(g_mode) == 0 && id(g_base) == 13);' }
+          then:
+            - lambda: 'id(g_base) = 13; id(g_knob_capture) = false; id(g_knob_delta) = 0;'
+            - if:
+                condition: { lambda: 'return id(g_mode) != 0;' }
+                then:   # leaving Controls / battery: the normal exit path re-shows g_base
+                  - lambda: 'id(g_exit_anim) = 0; id(g_mode) = 0;'
+                  - script.execute: ui_render
+                else:
+                  - lambda: 'id(g_nav_anim) = 4; id(g_nav_req) = true;'   # 4 = fade (handled below)
+
+  # LED ring reaction: error always; progress / done only while the screen is awake.
+  - id: pr_ring
+    then:
+      - lambda: |-
+          bool awake = !id(g_disp_off) && !id(g_ss_active);
+          int v = id(g_pr_view), r = 0;
+          if (v == 6) r = 3;
+          else if (awake && v == 5 && id(g_pr_hold) > 0) r = 2;
+          else if (awake && (v == 2 || v == 3)) r = 1;
+          else if (awake && v == 4) r = 4;
+          float p = id(g_pr_prog);
+          id(g_ring_ext_val) = std::isnan(p) ? 0.0f : p / 100.0f;
+          id(g_ring_ext) = r;
+      - if:
+          condition: { lambda: 'return id(g_ring_ext) != id(g_pr_ring_prev);' }
+          then:
+            - lambda: 'id(g_pr_ring_prev) = id(g_ring_ext);'
+            - script.execute: ring_update
+
+  # Draw the page for the current view.
+  - id: pr_render
+    then:
+      - lambda: |-
+          auto show = [](lv_obj_t *o, bool on) { lv_obj_set_hidden(o, !on); };
+          auto col = [](lv_obj_t *o, uint32_t c) { lv_obj_set_style_text_color(o, lv_color_hex(c), LV_PART_MAIN); };
+          auto fmt_temp = [](float t) -> std::string { if (std::isnan(t)) return std::string("--"); char b[12]; snprintf(b, sizeof(b), "%d°", (int) roundf(t)); return std::string(b); };
+          // keep a UTF-8 string under n bytes without cutting a multi-byte character
+          auto clip = [](std::string s, size_t n) -> std::string {
+            if (s.size() <= n) return s;
+            size_t k = n; while (k > 0 && (((unsigned char) s[k]) & 0xC0) == 0x80) k--;
+            return s.substr(0, k) + "...";
+          };
+          std::string job = id(g_pr_job);
+          for (auto &c : job) if (c == '_') c = ' ';
+          if (job == "unknown" || job == "unavailable") job = "";
+
+          lv_obj_t *arc = id(pr_arc), *icon = id(pr_icon), *title = id(pr_title),
+                   *big = id(pr_big), *msg = id(pr_msg), *l1 = id(pr_line1),
+                   *l2 = id(pr_line2), *det = id(pr_detail), *jb = id(pr_job_lbl),
+                   *tn_i = id(pr_noz_ic), *tn = id(pr_noz), *tb_i = id(pr_bed_ic), *tb = id(pr_bed);
+          int v = id(g_pr_view);
+          float prog = id(g_pr_prog);
+          int pct = std::isnan(prog) ? 0 : (int) roundf(prog);
+          if (pct < 0) pct = 0; if (pct > 100) pct = 100;
+
+          bool printing = (v >= 2 && v <= 4);
+          // temps: shown while printing / idle / done
+          bool temps = (v >= 1 && v <= 5);
+          show(tn_i, temps); show(tn, temps); show(tb_i, temps); show(tb, temps);
+          lv_label_set_text(tn, fmt_temp(id(g_pr_noz)).c_str());
+          lv_label_set_text(tb, fmt_temp(id(g_pr_bed)).c_str());
+
+          if (printing) {
+            uint32_t acc = (v == 4) ? 0xF5B83D : 0x2FE6CF;
+            show(arc, true); lv_arc_set_value(arc, pct);
+            lv_obj_set_style_arc_color(arc, lv_color_hex(acc), LV_PART_INDICATOR);
+            show(icon, false); show(msg, false); show(det, false);
+            show(title, true); show(big, true); show(l1, true); show(l2, true); show(jb, !job.empty());
+            lv_obj_set_y(l2, 36);
+            col(title, acc);
+            // stage text (Bambu reports "running" through most of the warm-up/calibration)
+            const std::string &sg = id(g_pr_stage);
+            const char *stage = "Preparando";
+            static const char *SM[][2] = {
+              {"heatbed_preheating","Precalentando cama"}, {"waiting_for_heatbed_temperature","Esperando la cama"},
+              {"heating_hotend","Calentando boquilla"}, {"preparing_hotend","Preparando boquilla"},
+              {"auto_bed_leveling","Nivelando cama"}, {"bed_level_phase_1","Nivelando cama"},
+              {"bed_level_phase_2","Nivelando cama"}, {"bed_level_high_temperature","Nivelando cama"},
+              {"homing_toolhead","Buscando origen"}, {"cleaning_nozzle_tip","Limpiando boquilla"},
+              {"changing_filament","Cambiando filamento"}, {"filament_loading","Cargando filamento"},
+              {"filament_unloading","Descargando filamento"}, {"calibrating_extrusion","Calibrando extrusión"},
+              {"calibrating_extrusion_flow","Calibrando flujo"}, {"sweeping_xy_mech_mode","Calibrando ejes"},
+              {"calibrating_motor_noise","Calibrando motores"}, {"scanning_bed_surface","Escaneando cama"},
+              {"measuring_surface","Midiendo superficie"}, {"inspecting_first_layer","Revisando 1ra capa"},
+              {"identifying_build_plate_type","Detectando placa"}, {"build_plate_alignment_detection","Alineando placa"},
+              {"heatbed_surface_foreign_object_detection","Revisando la cama"},
+              {"heatbed_underside_foreign_object_detection","Revisando la cama"},
+              {"cooling_chamber","Enfriando cámara"}, {"heating_chamber","Calentando cámara"},
+              {"waiting_chamber_temperature_equalize","Estabilizando cámara"}, {"thermal_preconditioning","Preacondicionando"},
+              {"print_calibration_lines","Líneas de calibración"}, {"preparing_ams","Preparando AMS"},
+              {"check_material","Revisando material"}, {"pre_extrusion_before_printing","Pre-extrusión"},
+              {"cooling_nozzle","Enfriando boquilla"}, {"heated_bedcooling","Enfriando cama"},
+              {"calibrate_nozzle_offset","Calibrando boquillas"}, {"calibrating_micro_lidar","Calibrando lidar"},
+            };
+            for (auto &e : SM) if (sg == e[0]) { stage = e[1]; break; }
+            bool real_print = (v == 3 && (sg == "printing" || sg.empty() || sg == "unknown"));
+            lv_label_set_text(title, v == 4 ? "PAUSADA" : real_print ? "IMPRIMIENDO" : "PREPARANDO");
+            char b[48];
+            snprintf(b, sizeof(b), "%d%%", pct); lv_label_set_text(big, b);
+            // line 1: time left while really printing, otherwise the stage
+            float rh = id(g_pr_rem_h);
+            int mins = std::isnan(rh) ? -1 : (int) roundf(rh * 60.0f);
+            if (real_print && mins >= 0) {
+              if (mins >= 60) snprintf(b, sizeof(b), "%d h %02d min restantes", mins / 60, mins % 60);
+              else snprintf(b, sizeof(b), "%d min restantes", mins);
+              lv_label_set_text(l1, b);
+            } else {
+              lv_label_set_text(l1, v == 4 ? "En pausa" : stage);
+            }
+            // line 2: ETA (local time) + layer
+            std::string s2;
+            auto now = id(ha_time).now();
+            if (mins >= 0 && now.is_valid()) {
+              ESPTime eta = ESPTime::from_epoch_local(now.timestamp + (time_t) mins * 60);
+              s2 = "Termina " + eta.strftime("%H:%M");
+            }
+            float ly = id(g_pr_layer), lt = id(g_pr_layers);
+            if (!std::isnan(ly) && !std::isnan(lt) && lt > 0) {
+              snprintf(b, sizeof(b), "Capa %d/%d", (int) ly, (int) lt);
+              if (!s2.empty()) s2 += " · ";
+              s2 += b;
+            }
+            lv_label_set_text(l2, s2.c_str());
+            lv_label_set_text(jb, clip(job, 44).c_str());
+          } else {
+            show(title, false); show(big, false); show(l1, false); show(jb, false);
+            show(icon, true); show(msg, true);
+            if (v == 5) {          // finished
+              show(arc, true); lv_arc_set_value(arc, 100);
+              lv_obj_set_style_arc_color(arc, lv_color_hex(0x35C759), LV_PART_INDICATOR);
+              lv_label_set_text(icon, "\U000f05e0"); col(icon, 0x35C759);
+              lv_label_set_text(msg, "¡Terminada!"); col(msg, 0xFFFFFF);
+              show(det, !job.empty()); lv_label_set_text(det, clip(job, 60).c_str()); col(det, 0x9FC7BE);
+              lv_obj_set_y(det, 4); lv_obj_set_y(l2, 44);
+              show(l2, !id(g_pr_done_at).empty());
+              std::string a = "a las " + id(g_pr_done_at); lv_label_set_text(l2, a.c_str());
+            } else if (v == 6) {   // error
+              show(arc, true); lv_arc_set_value(arc, 100);
+              lv_obj_set_style_arc_color(arc, lv_color_hex(0xFF3B30), LV_PART_INDICATOR);
+              lv_label_set_text(icon, "\U000f0028"); col(icon, 0xFF5A4E);
+              lv_label_set_text(msg, "Error"); col(msg, 0xFF6B60);
+              const std::string &sg = id(g_pr_stage);
+              static const char *PM[][2] = {
+                {"paused_filament_runout","Se acabó el filamento"}, {"paused_nozzle_clog","Boquilla obstruida"},
+                {"paused_ams_lost","Se perdió la conexión con el AMS"}, {"paused_first_layer_error","Falla en la primera capa"},
+                {"paused_skipped_step","Un motor perdió pasos"}, {"paused_front_cover_falling","Se cayó la tapa frontal"},
+                {"paused_nozzle_temperature_malfunction","Falla de temperatura de la boquilla"},
+                {"paused_heat_bed_temperature_malfunction","Falla de temperatura de la cama"},
+                {"paused_chamber_temperature_control_error","Falla de temperatura de la cámara"},
+                {"paused_cutter_error","Error del cortador de filamento"},
+                {"paused_low_fan_speed_heat_break","Ventilador del hotend lento"},
+                {"paused_nozzle_filament_covered_detected","Filamento enredado en la boquilla"},
+              };
+              std::string m;
+              for (auto &e : PM) if (sg == e[0]) { m = e[1]; break; }
+              if (m.empty() && sg.rfind("paused_", 0) == 0) m = "Pausada por un problema";
+              const std::string &h = id(g_pr_hms);
+              if (m.empty() && id(g_pr_err_bin) && !h.empty() && h != "unknown" && h != "unavailable") m = h;
+              if (m.empty()) m = (id(g_pr_state) == "failed") ? "La impresión falló" : "Error en la impresión";
+              show(det, true); lv_label_set_text(det, clip(m, 150).c_str()); col(det, 0xF0B4B4);
+              lv_obj_set_y(det, 34);
+              show(l2, false);
+            } else if (v == 1) {   // idle
+              show(arc, false);
+              lv_label_set_text(icon, "\U000f042b"); col(icon, 0x5FF0D9);
+              lv_label_set_text(msg, "${printer_name}"); col(msg, 0xFFFFFF);
+              show(det, true); lv_label_set_text(det, "Lista para imprimir"); col(det, 0x9FC7BE);
+              lv_obj_set_y(det, 6);
+              show(l2, false);
+            } else {               // off / no connection
+              show(arc, false);
+              lv_label_set_text(icon, "\U000f06a6"); col(icon, 0x55606E);
+              lv_label_set_text(msg, "${printer_name}"); col(msg, 0x9AA3B0);
+              show(det, true); col(det, 0x6A7280); lv_obj_set_y(det, 6);
+              lv_label_set_text(det, id(g_pr_power) == 0 ? "Apagada" : "Sin conexión");
+              show(l2, false);
+            }
+          }
+
+sensor:
+  - platform: homeassistant
+    id: pr_s_prog
+    entity_id: ${printer_progress_entity}
+    on_value: [ lambda: 'id(g_pr_prog) = x;', script.execute: pr_eval ]
+  - platform: homeassistant
+    id: pr_s_rem
+    entity_id: ${printer_remaining_entity}
+    on_value: [ lambda: 'id(g_pr_rem_h) = x;', script.execute: pr_eval ]
+  - platform: homeassistant
+    id: pr_s_layer
+    entity_id: ${printer_layer_entity}
+    on_value: [ lambda: 'id(g_pr_layer) = x;', script.execute: pr_eval ]
+  - platform: homeassistant
+    id: pr_s_layers
+    entity_id: ${printer_layers_entity}
+    on_value: [ lambda: 'id(g_pr_layers) = x;', script.execute: pr_eval ]
+  - platform: homeassistant
+    id: pr_s_noz
+    entity_id: ${printer_nozzle_entity}
+    on_value: [ lambda: 'id(g_pr_noz) = x;', script.execute: pr_eval ]
+  - platform: homeassistant
+    id: pr_s_bed
+    entity_id: ${printer_bed_entity}
+    on_value: [ lambda: 'id(g_pr_bed) = x;', script.execute: pr_eval ]
+
+text_sensor:
+  - platform: homeassistant
+    id: pr_t_state
+    entity_id: ${printer_state_entity}
+    on_value: [ lambda: 'id(g_pr_state) = x;', script.execute: pr_eval ]
+  - platform: homeassistant
+    id: pr_t_stage
+    entity_id: ${printer_stage_entity}
+    on_value: [ lambda: 'id(g_pr_stage) = x;', script.execute: pr_eval ]
+  - platform: homeassistant
+    id: pr_t_job
+    entity_id: ${printer_job_entity}
+    on_value: [ lambda: 'id(g_pr_job) = x;', script.execute: pr_eval ]
+  - platform: homeassistant
+    id: pr_t_err
+    entity_id: ${printer_error_entity}
+    on_value: [ lambda: 'id(g_pr_err_bin) = (x == "on");', script.execute: pr_eval ]
+  - platform: homeassistant
+    id: pr_t_hms
+    entity_id: ${printer_hms_entity}
+    attribute: "1-Error"
+    on_value: [ lambda: 'id(g_pr_hms) = x;', script.execute: pr_eval ]
+  - platform: homeassistant
+    id: pr_t_power
+    entity_id: ${printer_power_entity}
+    on_value: [ lambda: 'id(g_pr_power) = (x == "on") ? 1 : (x == "off") ? 0 : -1;', script.execute: pr_eval ]
+
+interval:
+  # Carousel nav: show the page when selected (g_nav_anim 0-3 = directional, 4 = fade).
+  - interval: 50ms
+    then:
+      - if:
+          condition: { lambda: 'return id(g_nav_req) && id(g_base) == 13;' }
+          then:
+            - lambda: 'id(g_nav_req) = false;'
+            - if: { condition: { lambda: 'return id(g_nav_anim)==0;' }, then: [lvgl.page.show: { id: page_printer, animation: move_left,   time: 250ms }] }
+            - if: { condition: { lambda: 'return id(g_nav_anim)==1;' }, then: [lvgl.page.show: { id: page_printer, animation: move_right,  time: 250ms }] }
+            - if: { condition: { lambda: 'return id(g_nav_anim)==2;' }, then: [lvgl.page.show: { id: page_printer, animation: move_top,    time: 250ms }] }
+            - if: { condition: { lambda: 'return id(g_nav_anim)==3;' }, then: [lvgl.page.show: { id: page_printer, animation: move_bottom, time: 250ms }] }
+            - if: { condition: { lambda: 'return id(g_nav_anim)==4;' }, then: [lvgl.page.show: { id: page_printer, animation: fade_in,     time: 300ms }] }
+            - script.execute: pr_render
+  # Sleep/wake watcher: keeps the ring in sync with the screen, and when the screen falls asleep
+  # mid-print (or with an error) parks the carousel here so waking it shows the printer first.
+  - interval: 500ms
+    then:
+      - lambda: |-
+          bool asleep = id(g_disp_off) || id(g_ss_active);
+          bool fell = asleep && !id(g_pr_asleep_prev);
+          id(g_pr_asleep_prev) = asleep;
+          int v = id(g_pr_view);
+          id(g_pr_park) = (fell && !id(g_boot) && ((v >= 2 && v <= 4) || v == 6) && (id(g_mode) == 0 || id(g_mode) == 10 || id(g_mode) == 23) && id(g_base) != 13);
+      - if:
+          condition: { lambda: 'return id(g_pr_park);' }
+          then:
+            - lambda: 'id(g_pr_park) = false; id(g_base) = 13; id(g_knob_capture) = false; id(g_knob_delta) = 0; id(g_cur_page) = 0; id(g_mode) = 0;'
+            - script.execute: ui_render                         # mode 0 -> hides the overlay widgets
+            - lvgl.page.show: { id: page_printer, animation: none, time: 0ms }
+            - script.execute: pr_render
+      - script.execute: pr_ring
+  # 1 s: "finished" hold countdown (ends early if you swipe away) + periodic ETA refresh.
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (id(g_pr_hold) > 0) {
+            if (id(g_base) != 13 || id(g_mode) != 0) id(g_pr_hold) = 0;
+            else id(g_pr_hold)--;
+          }
+          id(g_keep_awake) = id(g_pr_hold) > 0;
+          id(g_pr_tick)++;
+      - if:
+          condition: { lambda: 'return id(g_base) == 13 && id(g_pr_tick) % 30 == 0;' }
+          then: [ script.execute: pr_render ]
+
+font:
+  # Big status icons (idle / done / error / off) - MDI, same TTF the core already downloads.
+  - file: "https://github.com/Templarian/MaterialDesign-Webfont/raw/v7.4.47/fonts/materialdesignicons-webfont.ttf"
+    id: icons_pr
+    size: 44
+    bpp: 4
+    glyphs: [ "\U000F042B", "\U000F05E0", "\U000F0028", "\U000F06A6" ]   # printer-3d, check-circle, alert-circle, power-plug-off
+  # Small temperature icons
+  - file: "https://github.com/Templarian/MaterialDesign-Webfont/raw/v7.4.47/fonts/materialdesignicons-webfont.ttf"
+    id: icons_pr_s
+    size: 20
+    bpp: 4
+    glyphs: [ "\U000F18B8", "\U000F0438" ]   # printer-3d-nozzle-heat, radiator (bed)
+
+lvgl:
+  pages:
+    - id: page_printer
+      bg_color: 0x000000
+      widgets:
+        - obj:   # faint outer ring for depth (matches the other screens)
+            id: pr_ring_out
+            align: CENTER
+            width: 352
+            height: 352
+            radius: 176
+            bg_opa: TRANSP
+            border_width: 2
+            border_color: 0x1A1F2A
+            border_opa: 70%
+            clickable: false
+            scrollable: false
+        - arc:
+            id: pr_arc
+            align: CENTER
+            width: 330
+            height: 330
+            arc_width: 10
+            min_value: 0
+            max_value: 100
+            value: 0
+            start_angle: 135
+            end_angle: 45
+            adjustable: false
+            clickable: false
+            hidden: true
+            arc_color: 0x10201D
+            indicator:
+              arc_color: 0x2FE6CF
+              arc_width: 10
+        # --- printing / preparing / paused ---
+        - label: { id: pr_title, align: CENTER, y: -92, text: "", text_font: font_artist, text_color: 0x2FE6CF, hidden: true }
+        - label: { id: pr_big,   align: CENTER, y: -46, text: "", text_font: montserrat_48, text_color: 0xFFFFFF, hidden: true }
+        - label: { id: pr_line1, align: CENTER, y: 4,   width: 280, text_align: CENTER, long_mode: clip, text: "", text_font: font_med, text_color: 0xE8E8EA, hidden: true }
+        - label: { id: pr_job_lbl, align: CENTER, y: 116, width: 220, text_align: CENTER, long_mode: dot, text: "", text_font: font_artist, text_color: 0x6A7280, hidden: true }
+        # --- done / error / idle / off ---
+        - label: { id: pr_icon,  align: CENTER, y: -92, text: "", text_font: icons_pr, text_color: 0x5FF0D9, hidden: true }
+        - label: { id: pr_msg,   align: CENTER, y: -40, text: "", text_font: font_sel, text_color: 0xFFFFFF, hidden: true }
+        - label: { id: pr_detail, align: CENTER, y: 12, width: 260, text_align: CENTER, long_mode: wrap, text: "", text_font: font_artist, text_color: 0x9FC7BE, hidden: true }
+        # --- shared ---
+        - label: { id: pr_line2, align: CENTER, y: 36,  width: 290, text_align: CENTER, long_mode: clip, text: "", text_font: font_artist, text_color: 0x9AA3B0, hidden: true }
+        - label: { id: pr_noz_ic, align: CENTER, x: -78, y: 78, text: "\U000F18B8", text_font: icons_pr_s, text_color: 0xFF8A5C, hidden: true }
+        - label: { id: pr_noz,    align: CENTER, x: -44, y: 78, text: "--", text_font: font_med, text_color: 0xE8E8EA, hidden: true }
+        - label: { id: pr_bed_ic, align: CENTER, x: 30,  y: 78, text: "\U000F0438", text_font: icons_pr_s, text_color: 0xF5B83D, hidden: true }
+        - label: { id: pr_bed,    align: CENTER, x: 64,  y: 78, text: "--", text_font: font_med, text_color: 0xE8E8EA, hidden: true }
