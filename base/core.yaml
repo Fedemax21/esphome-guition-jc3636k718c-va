@@ -71,6 +71,17 @@ substitutions:
   forecast_entity: sensor.va_weekly_forecast   # weather screen forecast (HA helper, see base/screens/weather.ha-helper.yaml)
   # Carousel screen order (left-to-right). Screens not included in the build are skipped.
   screen_order: "clock,player,timer,cars,space,snake,knobuss,weather,thermostat,sensors,demo"
+  # Screen orientation (for a stand that holds the knob turned). Done in HARDWARE (ST77916 MADCTL)
+  # + the same transform on the touch panel, so it costs no RAM/CPU (LVGL's own `rotation:` is
+  # software and needs an extra internal-RAM buffer - avoid it, the audio needs that RAM).
+  #   0°: all false        180°: mirror_x + mirror_y
+  #   90° / 270°: swap_xy + one mirror (try mirror_x, else mirror_y) - verify on the device
+  # ring_led_offset rotates the ring's positional effects (volume bar, timer, print progress) so they
+  # still start at the top: 13 LEDs, ~27.7° each (180° ≈ 6 or 7, 90° ≈ 3, 270° ≈ 10).
+  display_mirror_x: "false"
+  display_mirror_y: "false"
+  display_swap_xy: "false"
+  ring_led_offset: "0"
 
 esphome:
   name: ${name}
@@ -84,21 +95,12 @@ esphome:
       then:
         - lambda: |-
             id(g_order_n) = 0;
-            id(g_set_n) = 0;
-            id(g_set_labels) = "";
             for (int i = 0; i < 16; i++) id(g_present)[i] = false;
             id(g_present)[0] = true;   // clock is always present
-            id(g_wgrp_n) = 0; id(g_wgrp_labels) = ""; id(g_wgrp_idx) = 0;
-            id(g_wopt_n) = 0; id(g_wcur_n) = 0; id(g_wopt_idx) = 0;
-    - priority: 790
-      then:
-        - lambda: |-
-            // core settings list: label + the g_mode each opens. (Screen packages add their
-            // own entries under Widgets via the g_wgrp_* / g_wopt_* registry, not here.)
-            id(g_set_labels) += "Display";    id(g_set_items)[id(g_set_n)++] = 11;
-            id(g_set_labels) += "\nHome screen"; id(g_set_items)[id(g_set_n)++] = 12;
-            id(g_set_labels) += "\nWidgets";    id(g_set_items)[id(g_set_n)++] = 17;
-            id(g_set_labels) += "\nLED Ring";  id(g_set_items)[id(g_set_n)++] = 16;
+            // Widgets registry: screen packages still register their options here at boot
+            // (kept so they compile unchanged), but there is no on-device settings menu any more.
+            id(g_wgrp_n) = 0; id(g_wgrp_labels) = "";
+            id(g_wopt_n) = 0;
     - priority: 760
       then:
         - lambda: |-
@@ -139,9 +141,6 @@ esphome:
             id(g_tile6_glyph) = ic("${tile6_icon}");
             id(g_tile7_glyph) = ic("${tile7_icon}");
             id(g_tile8_glyph) = ic("${tile8_icon}");
-    - priority: 595
-      then:
-        - lambda: 'id(g_set_labels) += "\nSystem"; id(g_set_items)[id(g_set_n)++] = 15;'   # always last
     - priority: 600
       then:
         - lambda: |-
@@ -167,6 +166,7 @@ esphome:
               else if (tok == "gyruss" || tok == "knobuss") id = 10;
               else if (tok == "thermostat2") id = 11;
               else if (tok == "thermostat3") id = 12;
+              else if (tok == "printer") id = 13;
               if (id >= 0 && id < 16 && id(g_present)[id]) id(g_order)[id(g_order_n)++] = id;
               if (comma == std::string::npos) break;
               pos = comma + 1;
@@ -246,19 +246,17 @@ esphome:
             if (!tz.empty()) { setenv("TZ", tz.c_str(), 1); tzset(); }
         - script.execute: night_apply    # brightness per g_bright / night mode
         - script.execute: disp_apply     # show/hide weather + temp/humidity per settings
-        - script.execute: settings_build # push the dynamic settings list into the roller
         - lambda: 'id(g_wf_present)[0] = true; id(g_wf_name)[0] = "Classic";'   # register the built-in Classic watchface (id 0)
         - lvgl.label.update: { id: tile1_ic, text: !lambda 'return id(g_tile1_glyph);' }   # tiles get their icon glyph now (set at priority 760)
         - lvgl.label.update: { id: tile2_ic, text: !lambda 'return id(g_tile2_glyph);' }
         - lvgl.label.update: { id: tile3_ic, text: !lambda 'return id(g_tile3_glyph);' }
         - lvgl.label.update: { id: tile4_ic, text: !lambda 'return id(g_tile4_glyph);' }
     # Watchface finalize - runs after every face package has registered (priority < 650).
-    # If the saved face isn't present (its file was removed), fall back to Classic, then build
-    # the Home settings roller line. The face itself is shown at the end of the boot splash.
+    # If the saved face isn't present (its file was removed), fall back to Classic.
+    # The face itself is shown at the end of the boot splash.
     - priority: 500
       then:
         - lambda: 'if (id(g_watchface) < 0 || id(g_watchface) >= 8 || !id(g_wf_present)[id(g_watchface)]) id(g_watchface) = 0;'
-        - script.execute: home_roller_build
 
 esp32:
   board: esp32-s3-devkitc-1
@@ -431,7 +429,7 @@ globals:
     type: bool
     restore_value: no
     initial_value: 'false'
-  - id: g_cur_page     # current page: 0=base 1=page_mode 2=page_settings 3=page_controls
+  - id: g_cur_page     # current page: 0=base 1=page_mode 3=page_controls
     type: int
     restore_value: no
     initial_value: '0'
@@ -451,14 +449,6 @@ globals:
     type: int
     restore_value: yes
     initial_value: '1'   # default to Neon
-  - id: g_wf_prev      # watchface picker: face to restore if the user cancels
-    type: int
-    restore_value: no
-    initial_value: '0'
-  - id: g_wf_pick      # watchface picker: face currently being previewed
-    type: int
-    restore_value: no
-    initial_value: '0'
   - id: g_wf_present   # registry: which watchface ids exist (0=Classic in core; others self-register)
     type: bool[8]
     restore_value: no
@@ -489,10 +479,6 @@ globals:
     type: bool
     restore_value: yes
     initial_value: 'false'
-  - id: g_disp_idx     # selection in the Display submenu (roller)
-    type: int
-    restore_value: no
-    initial_value: '0'
   - id: g_base        # current carousel screen id (fixed: 0=clock 1=player 2=timer 3=cars 4=space 5=weather 6=demo)
     type: int
     restore_value: no
@@ -593,17 +579,9 @@ globals:
     type: bool
     restore_value: no
     initial_value: 'false'
-  - id: g_sub_idx      # selection inside a settings submenu (Home/Assistant/Ring/System/Demo/Weather)
-    type: int
-    restore_value: no
-    initial_value: '0'
   - id: g_tz_posix     # resolved POSIX timezone captured at boot (to re-apply if runtime resets it to UTC)
     type: std::string
     restore_value: no
-  - id: g_set_idx      # selected item in the settings list (roller)
-    type: int
-    restore_value: no
-    initial_value: '0'
   # --- LED ring (WS2812): reaction state + snapshot of HA state to restore ---
   - id: g_ring_cur     # currently shown reaction: 0=HA state 1=alarm 2=assistant 3=timer
     type: int
@@ -679,18 +657,20 @@ globals:
     type: int
     restore_value: no
     initial_value: '0'
-  # --- Dynamic settings registry: each screen package can add its own entries ---
-  - id: g_set_items      # g_mode each settings row opens
-    type: int[12]
+  # Generic hooks for screen packages (the core never names a screen's symbols):
+  - id: g_keep_awake     # true = a screen wants the display kept on (no auto-off / screensaver)
+    type: bool
     restore_value: no
-  - id: g_set_n
+    initial_value: 'false'
+  - id: g_ring_ext       # external ring reaction: 0=none 1=progress 2=done 3=error 4=progress(paused)
     type: int
     restore_value: no
     initial_value: '0'
-  - id: g_set_labels     # newline-joined roller labels, applied at boot
-    type: std::string
+  - id: g_ring_ext_val   # 0..1 fill for the progress reaction
+    type: float
     restore_value: no
-  - id: g_present        # which screens registered (by base id); carousel is built from screen_order
+    initial_value: '0.0'
+  - id: g_present       # which screens registered (by base id); carousel is built from screen_order
     type: bool[16]
     restore_value: no
   - id: g_ctl_sel        # selected CONTROLS tile slot (-1 = none, 0-3 - relative to the current g_ctl_page)
@@ -770,29 +750,11 @@ globals:
   - id: g_wopt_ptr       # &bool for toggles / &flag for actions
     type: "std::array<bool*, 16>"
     restore_value: no
-  - id: g_wopt_idx       # selection within the current group's options
-    type: int
-    restore_value: no
-    initial_value: '0'
-  - id: g_wcur_opts      # registry indices of the current group's options
-    type: int[16]
-    restore_value: no
-  - id: g_wcur_n
-    type: int
-    restore_value: no
-    initial_value: '0'
-  - id: g_wcur_name      # current group name (header)
-    type: std::string
-    restore_value: no
   - id: g_factory_reset  # one-shot (persists a reboot); game packages clear their scores when set
     type: bool
     restore_value: yes
     initial_value: 'false'
   - id: g_wgrp_n
-    type: int
-    restore_value: no
-    initial_value: '0'
-  - id: g_wgrp_idx
     type: int
     restore_value: no
     initial_value: '0'
@@ -816,11 +778,6 @@ script:
       - if: { condition: { lambda: 'return id(g_base)==2 && id(g_nav_anim)==3;' }, then: [lvgl.page.show: { id: page_timer,  animation: move_bottom, time: 250ms }] }
       - if: { condition: { lambda: 'return id(g_base)==2;' }, then: [ script.execute: timer_render ] }   # refresh the SET label (was stuck on the widget's static placeholder)
       - if: { condition: { lambda: 'return id(g_base) >= 3;' }, then: [ lambda: 'id(g_nav_req) = true;' ] }
-  # Apply the dynamically-built settings list to the roller (called once at boot).
-  - id: settings_build
-    then:
-      - lambda: 'lv_roller_set_options(id(settings_roller)->obj, id(g_set_labels).c_str(), LV_ROLLER_MODE_NORMAL);'
-      - lambda: 'lv_roller_set_options(id(wid_roller)->obj, id(g_wgrp_labels).c_str(), LV_ROLLER_MODE_NORMAL);'
   # Home watchface: make the active face the current home view. Classic (id 0) is core's
   # page_home; other faces self-show their own page when g_wf_req is set. Each face owns its
   # own weather/room visibility (classic via disp_apply; others gate themselves).
@@ -834,24 +791,6 @@ script:
             - script.execute: disp_apply
           else:
             - lambda: 'id(g_wf_req) = true;'
-  # Rebuild the Home settings roller so its 3rd line shows the current watchface name.
-  - id: home_roller_build
-    then:
-      - lambda: |-
-          int wf = id(g_watchface); if (wf < 0 || wf >= 8 || !id(g_wf_present)[wf]) wf = 0;
-          std::string opts = std::string("Show weather\nShow climate\nWatchface: ") + id(g_wf_name)[wf];
-          lv_roller_set_options(id(home_roller)->obj, opts.c_str(), LV_ROLLER_MODE_NORMAL);
-  # Watchface picker (mode 33): update + show the overlay hint with the previewed face name.
-  - id: facepick_render
-    then:
-      - lvgl.label.update:
-          id: pick_name
-          text: !lambda |-
-            int wf = id(g_wf_pick); if (wf < 0 || wf >= 8) wf = 0;
-            std::string s = id(g_wf_name)[wf];
-            for (auto &c : s) { if (c >= 'a' && c <= 'z') c -= 32; }
-            return s;
-      - lvgl.widget.show: pick_bar
   # Draws the battery indicator on the home screen. Charging: lightning bolt + green +
   # "filling" animation (icon cycles empty→full). On battery: static level icon.
   - id: batt_render
@@ -1072,170 +1011,53 @@ script:
   # Draws the menu/timer/alarm overlay per g_mode (hidden in normal mode and during VA)
   - id: ui_render
     then:
-      # === A: animated transitions: BASE(0) / page_mode(menu,timer,alarm,sub) / page_settings(5) / page_controls(10) ===
-      # g_cur_page: 0=base 1=page_mode 2=page_settings 3=page_controls. Animation only when the page changes.
+      # === A: animated transitions: BASE(0) / page_mode(timer, alarm, battery) / page_controls(10) ===
+      # g_cur_page: 0=base 1=page_mode 3=page_controls. Animation only when the page changes.
       - if:
           condition:
-            lambda: 'int w=(id(g_mode)==0||id(g_mode)==33)?0:(id(g_mode)==5)?2:(id(g_mode)==10)?3:1; return w != id(g_cur_page);'
+            lambda: 'int w=(id(g_mode)==0)?0:(id(g_mode)==10)?3:1; return w != id(g_cur_page);'
           then:
-            - if:   # -> BASE (also the watchface picker, mode 33): return per g_base; direction per g_exit_anim
-                condition: { lambda: 'return id(g_mode) == 0 || id(g_mode) == 33;' }
+            - if:   # -> BASE: return per g_base; direction per g_exit_anim
+                condition: { lambda: 'return id(g_mode) == 0;' }
                 then:
                   - lambda: |-
                       // g_exit_anim 0=right 1=down 2=up  ->  g_nav_anim 1=right 3=bottom 2=top
                       id(g_nav_anim) = (id(g_exit_anim)==1) ? 3 : (id(g_exit_anim)==2) ? 2 : 1;
                       id(g_exit_anim) = 0;
                   - script.execute: show_base
-            - if:   # -> SETTINGS (list): from base "from top" (swipe ↓), from a sub-screen "back" (to the right)
-                condition: { lambda: 'return id(g_mode) == 5;' }
-                then:
-                  - if:
-                      condition: { lambda: 'return id(g_cur_page) == 0;' }
-                      then: [lvgl.page.show: { id: page_settings, animation: move_bottom, time: 250ms }]
-                      else: [lvgl.page.show: { id: page_settings, animation: move_right, time: 250ms }]
             - if:   # -> CONTROLS (tiles, swipe ↑ from base = "from bottom")
                 condition: { lambda: 'return id(g_mode) == 10;' }
                 then: [lvgl.page.show: { id: page_controls, animation: move_top, time: 250ms }]
-            - if:   # -> MODE: from settings "deeper" (to the left), menu from base "from bottom", rest fade
-                condition: { lambda: 'return id(g_mode) != 0 && id(g_mode) != 5 && id(g_mode) != 10 && id(g_mode) != 33;' }
+            - if:   # -> MODE page (timer / alarm / battery glance)
+                condition: { lambda: 'return id(g_mode) != 0 && id(g_mode) != 10;' }
                 then:
                   - if:
-                      condition: { lambda: 'return id(g_cur_page) == 2;' }
-                      then: [lvgl.page.show: { id: page_mode, animation: move_left, time: 250ms }]
+                      condition: { lambda: 'return id(g_mode) == 1;' }
+                      then: [lvgl.page.show: { id: page_mode, animation: move_top, time: 250ms }]
                       else:
-                        - if:
-                            condition: { lambda: 'return id(g_mode) == 1;' }
-                            then: [lvgl.page.show: { id: page_mode, animation: move_top, time: 250ms }]
-                            else:
-                              - if:   # battery glance comes down from the top (swipe ↓)
-                                  condition: { lambda: 'return id(g_mode) == 23;' }
-                                  then: [lvgl.page.show: { id: page_mode, animation: move_bottom, time: 250ms }]
-                                  else: [lvgl.page.show: { id: page_mode, animation: fade_in, time: 250ms }]
-            - lambda: 'id(g_cur_page) = (id(g_mode)==0||id(g_mode)==33)?0:(id(g_mode)==5)?2:(id(g_mode)==10)?3:1;'
+                        - if:   # battery glance comes down from the top (swipe ↓)
+                            condition: { lambda: 'return id(g_mode) == 23;' }
+                            then: [lvgl.page.show: { id: page_mode, animation: move_bottom, time: 250ms }]
+                            else: [lvgl.page.show: { id: page_mode, animation: fade_in, time: 250ms }]
+            - lambda: 'id(g_cur_page) = (id(g_mode)==0)?0:(id(g_mode)==10)?3:1;'
       - if:
           condition:
-            lambda: 'return id(g_mode) == 0 || id(g_mode) == 33;'
+            lambda: 'return id(g_mode) == 0;'
           then:
             - lvgl.widget.hide: ui_dim
             - lvgl.widget.hide: ui_head_bg
             - lvgl.widget.hide: ui_head
             - lvgl.widget.hide: ui_big
             - lvgl.widget.hide: ui_sub
-            - lvgl.widget.hide: ui_bar
-            - lvgl.widget.hide: disp_roller
-            - lvgl.widget.hide: disp_lbl
-            - lvgl.widget.hide: disp_switch
-            - lvgl.widget.hide: sys_roller
-            - lvgl.widget.hide: ring_roller
-            - lvgl.widget.hide: home_roller
-            - lvgl.widget.hide: wid_roller
-            - lvgl.widget.hide: wopt_roller
           else:
             - lvgl.widget.show: ui_dim
             - lvgl.widget.show: ui_head_bg
             - lvgl.widget.show: ui_head
-            - if:   # subtext ONLY on Info (IP/version) - the rest without instructions
-                condition: { lambda: 'return id(g_mode) == 7 || id(g_mode) == 23 || id(g_mode) == 31 || id(g_mode) == 9 || id(g_mode) == 22;' }
+            - lvgl.widget.show: ui_big
+            - if:   # subtext only on the battery glance (voltage + charging state)
+                condition: { lambda: 'return id(g_mode) == 23;' }
                 then: [lvgl.widget.show: ui_sub]
                 else: [lvgl.widget.hide: ui_sub]
-            - if:   # settings-list roller (5) - lives on page_settings (always visible there); here only the selection
-                condition: { lambda: 'return id(g_mode) == 5;' }
-                then:
-                  - lvgl.roller.update:
-                      id: settings_roller
-                      animated: true
-                      selected_index: !lambda 'return id(g_set_idx);'
-            - if:   # bar only for brightness (6)
-                condition: { lambda: 'return id(g_mode) == 6;' }
-                then:
-                  - lvgl.widget.show: ui_bar
-                  - lvgl.bar.update:
-                      id: ui_bar
-                      value: !lambda 'return id(g_bright);'
-                else:
-                  - lvgl.widget.hide: ui_bar
-            - if:   # Display submenu (11): roller + (% for Brightness / switch for toggles)
-                condition: { lambda: 'return id(g_mode) == 11;' }
-                then:
-                  - lvgl.widget.show: disp_roller
-                  - lvgl.roller.update:
-                      id: disp_roller
-                      animated: true
-                      selected_index: !lambda 'return id(g_disp_idx);'
-                  - if:   # Brightness (0) -> show %, hide switch
-                      condition: { lambda: 'return id(g_disp_idx) == 0;' }
-                      then:
-                        - lvgl.widget.show: disp_lbl
-                        - lvgl.widget.hide: disp_switch
-                        - lvgl.label.update:
-                            id: disp_lbl
-                            text: !lambda 'char b[10]; snprintf(b, sizeof(b), "%d%%", id(g_bright)); return std::string(b);'
-                      else:
-                        - lvgl.widget.hide: disp_lbl
-                        - if:
-                            condition: { lambda: 'return id(g_disp_idx) == 1;' }
-                            then:
-                              - lvgl.widget.show: disp_switch
-                              - lvgl.widget.update: { id: disp_switch, state: { checked: !lambda 'return id(g_night);' } }
-                            else:
-                              - lvgl.widget.hide: disp_switch
-                else:
-                  - lvgl.widget.hide: disp_roller
-                  - lvgl.widget.hide: disp_lbl
-                  - lvgl.widget.hide: disp_switch
-            - if:   # Home (12): home-screen widget toggles (weather / climate)
-                condition: { lambda: 'return id(g_mode) == 12;' }
-                then:
-                  - lvgl.widget.show: home_roller
-                  - lvgl.roller.update: { id: home_roller, animated: true, selected_index: !lambda 'return id(g_sub_idx);' }
-                  - if:   # items 0/1 are toggles; item 2 (Watchface) is a tap-to-cycle, no switch
-                      condition: { lambda: 'return id(g_sub_idx) <= 1;' }
-                      then:
-                        - lvgl.widget.show: disp_switch
-                        - lvgl.widget.update: { id: disp_switch, state: { checked: !lambda 'return id(g_sub_idx) == 0 ? id(g_show_weather) : id(g_show_climate);' } }
-                      else: [ lvgl.widget.hide: disp_switch ]
-                else: [ lvgl.widget.hide: home_roller ]
-            - if:   # Widgets (17): list of per-screen groups (Demo / Games / Weather)
-                condition: { lambda: 'return id(g_mode) == 17;' }
-                then:
-                  - lvgl.widget.show: wid_roller
-                  - lvgl.roller.update: { id: wid_roller, animated: true, selected_index: !lambda 'return id(g_wgrp_idx);' }
-                else: [ lvgl.widget.hide: wid_roller ]
-            - if:   # Widget options (30): generic per-screen options for the selected group
-                condition: { lambda: 'return id(g_mode) == 30;' }
-                then:
-                  - lvgl.widget.show: wopt_roller
-                  - lvgl.roller.update: { id: wopt_roller, animated: true, selected_index: !lambda 'return id(g_wopt_idx);' }
-                  - if:
-                      condition: { lambda: 'return id(g_wcur_n) > 0 && id(g_wopt_kind)[id(g_wcur_opts)[id(g_wopt_idx)]] == 0;' }
-                      then:
-                        - lvgl.widget.show: disp_switch
-                        - lvgl.widget.update: { id: disp_switch, state: { checked: !lambda 'int o = id(g_wcur_opts)[id(g_wopt_idx)]; return id(g_wopt_ptr)[o] && *id(g_wopt_ptr)[o];' } }
-                      else: [ lvgl.widget.hide: disp_switch ]
-                else: [ lvgl.widget.hide: wopt_roller ]
-            - if:
-                condition: { lambda: 'return id(g_mode) == 15;' }
-                then: [ lvgl.widget.show: sys_roller, lvgl.roller.update: { id: sys_roller, animated: true, selected_index: !lambda 'return id(g_sub_idx);' } ]
-                else: [ lvgl.widget.hide: sys_roller ]
-            - if:   # Ring (16): reaction roller + toggle for the selected one
-                condition: { lambda: 'return id(g_mode) == 16;' }
-                then:
-                  - lvgl.widget.show: ring_roller
-                  - lvgl.roller.update: { id: ring_roller, animated: true, selected_index: !lambda 'return id(g_sub_idx);' }
-                  - lvgl.widget.show: disp_switch
-                  - lvgl.widget.update:
-                      id: disp_switch
-                      state:
-                        checked: !lambda |-
-                          int i = id(g_sub_idx);
-                          if (i == 0) return id(g_ring_timer);
-                          if (i == 1) return id(g_ring_alarm);
-                          return id(g_ring_vol_en);
-                else: [ lvgl.widget.hide: ring_roller ]
-            - if:   # we hide ui_big in the list (5), info (7), wake word (8), Display (11)
-                condition: { lambda: 'return id(g_mode) == 5 || id(g_mode) == 7 || id(g_mode) == 9 || id(g_mode) == 11 || id(g_mode) == 12 || id(g_mode) == 13 || id(g_mode) == 15 || id(g_mode) == 16 || id(g_mode) == 17 || id(g_mode) == 22 || id(g_mode) == 30 || id(g_mode) == 31;' }
-                then: [lvgl.widget.hide: ui_big]
-                else: [lvgl.widget.show: ui_big]
             - lvgl.label.update:
                 id: ui_big
                 text: !lambda |-
@@ -1243,26 +1065,16 @@ script:
                   int m = id(g_mode);
                   if (m == 1) return std::string("Timer");
                   if (m == 2) { snprintf(b, sizeof(b), "%d min", id(g_set_min)); return std::string(b); }
-                  if (m == 6) { snprintf(b, sizeof(b), "%d%%", id(g_bright)); return std::string(b); }
-                  if (m == 9) return std::string("Restart?");
-                  if (m == 23) { if (id(g_batt) < 0) return std::string("--"); char b[8]; snprintf(b, sizeof(b), "%d%%", id(g_batt)); return std::string(b); }
-                  if (m == 24) { const char* L[5]={"Never","15s","30s","1min","5min"}; return std::string(L[id(g_blank_idx) % 5]); }
-                  if (m == 27) { const char* L[5]={"Never","15s","30s","1min","5min"}; return std::string(L[id(g_ss_idx) % 5]); }
-                  if (m == 25) { char b[8]; snprintf(b, sizeof(b), "%02d:00", id(g_night_from)); return std::string(b); }
-                  if (m == 26) { char b[8]; snprintf(b, sizeof(b), "%02d:00", id(g_night_to)); return std::string(b); }
+                  if (m == 23) { if (id(g_batt) < 0) return std::string("--"); snprintf(b, sizeof(b), "%d%%", id(g_batt)); return std::string(b); }
                   int s = id(g_timer_secs); if (s < 0) s = 0;
                   snprintf(b, sizeof(b), "%d:%02d", s / 60, s % 60);
                   return std::string(b);
             - lvgl.label.update:
                 id: ui_sub
                 text: !lambda |-
-                  if (id(g_mode) == 23) { char b[40]; snprintf(b, sizeof(b), "%.2f V\n%s", id(batt_volt).state, id(g_charging) ? "Cargando" : "En batería"); return std::string(b); }
-                  if (id(g_mode) == 31) { std::string l = (id(g_wcur_n) > 0) ? id(g_wopt_label)[id(g_wcur_opts)[id(g_wopt_idx)]] : std::string(""); return l + "?\ntap = yes"; }
-                  if (id(g_mode) == 9) return std::string("Restart?\ntap = yes");
-                  if (id(g_mode) == 22) return std::string("Factory reset?\ntap = yes");
-                  if (id(g_mode) != 7) return std::string("");
-                  std::string ip = id(wifi_ip).state.empty() ? std::string("-") : id(wifi_ip).state;
-                  return std::string("IP ") + ip + "\nESPHome " ESPHOME_VERSION;
+                  if (id(g_mode) != 23) return std::string("");
+                  char b[40]; snprintf(b, sizeof(b), "%.2f V\n%s", id(batt_volt).state, id(g_charging) ? "Cargando" : "En batería");
+                  return std::string(b);
             - lvgl.label.update:
                 id: ui_head
                 text: !lambda |-
@@ -1270,24 +1082,7 @@ script:
                   if (m == 1) return std::string("MENU");
                   if (m == 2 || m == 3) return std::string("TIMER");
                   if (m == 4) return std::string("ALARM");
-                  if (m == 5) return std::string("SETTINGS");
-                  if (m == 6) return std::string("BRIGHTNESS");
-                  if (m == 7) return std::string("INFO");
-                  if (m == 9) return std::string("RESTART");
-                  if (m == 11) return std::string("DISPLAY");
-                  if (m == 12) return std::string("HOME SCREEN");
-                  if (m == 13) return std::string("VOICE ASSISTANT");
-                  if (m == 15) return std::string("SYSTEM");
-                  if (m == 16) return std::string("LED RING");
-                  if (m == 17) return std::string("WIDGETS");
-                  if (m == 30) return id(g_wcur_name);
-                  if (m == 31) return std::string("CONFIRM");
                   if (m == 23) return std::string("BATERÍA");
-                  if (m == 24) return std::string("SCREEN OFF");
-                  if (m == 27) return std::string("SCREENSAVER");
-                  if (m == 25) return std::string("NIGHT FROM");
-                  if (m == 26) return std::string("NIGHT TO");
-                  if (m == 22) return std::string("FACTORY");
                   return std::string("");
             - if:
                 condition: { lambda: 'return id(g_mode) >= 5;' }
@@ -1350,8 +1145,11 @@ script:
       - lambda: |-
           int desired;
           if (id(g_mode) == 4 && id(g_ring_alarm)) desired = 1;                     // alarm
+          else if (id(g_ring_ext) == 3) desired = 6;                               // external error (e.g. printer) - even with the screen off
           else if (id(g_vol_show) && id(g_ring_vol_en)) desired = 5;               // volume (briefly, ~2 s)
           else if (id(g_timer_active) && id(g_ring_timer)) desired = 3;            // timer
+          else if (id(g_ring_ext) == 2) desired = 8;                               // external done
+          else if (id(g_ring_ext) == 1 || id(g_ring_ext) == 4) desired = 7;        // external progress (paused = amber)
           else desired = 0;                                                        // HA state
           if (desired == id(g_ring_cur)) return;       // no change -> do nothing (the effect animates itself)
           if (desired != 0 && !id(g_ring_override)) {  // entering a reaction: snapshot HA state (once)
@@ -1365,6 +1163,9 @@ script:
           }
           const char *eff = nullptr;
           if (desired == 1)       eff = "Alarm";
+          else if (desired == 6)  eff = "ExtError";
+          else if (desired == 7)  eff = "ExtProgress";
+          else if (desired == 8)  eff = "ExtDone";
           else if (desired == 5)  eff = "Volume";
           else if (desired == 3)  eff = "Timer";
           if (eff != nullptr) {
@@ -1633,70 +1434,31 @@ binary_sensor:
                         - lambda: 'id(g_set_min)--; if (id(g_set_min) < 1) id(g_set_min) = 1;'
                         - script.execute: timer_render
                 else:
-                  - if:
-                      condition:
-                        lambda: 'return id(g_mode) == 5 || id(g_mode) == 11 || (id(g_mode) >= 12 && id(g_mode) <= 17) || id(g_mode) == 30;'
+                  - if:   # volume only makes sense on the timer screen (alarm level)
+                      condition: { lambda: 'return id(g_base) == 2;' }
                       then:
-                        - lambda: |-
-                            if (id(g_mode) == 11) { if (id(g_disp_idx) > 0) id(g_disp_idx)--; }
-                            else if (id(g_mode) == 5) { if (id(g_set_idx) > 0) id(g_set_idx)--; }
-                            else if (id(g_mode) == 17) { if (id(g_wgrp_idx) > 0) id(g_wgrp_idx)--; }
-                            else if (id(g_mode) == 30) { if (id(g_wopt_idx) > 0) id(g_wopt_idx)--; }
-                            else { if (id(g_sub_idx) > 0) id(g_sub_idx)--; }
-                        - script.execute: ui_render
+                        - media_player.volume_down:
+                            id: media_player_speaker
+                        - script.execute: flash_volume
+                        - script.execute: ring_vol_flash
                       else:
-                        - if:
-                            condition:
-                              lambda: 'return id(g_mode) == 6;'
+                        - if:   # CONTROLS: a tile is selected -> knob edits its hue
+                            condition: { lambda: 'return id(g_mode) == 10 && id(g_ctl_sel) >= 0;' }
                             then:
-                              - lambda: 'id(g_bright) -= 10; if (id(g_bright) < 10) id(g_bright) = 10;'
-                              - light.turn_on:
-                                  id: backlight_light
-                                  brightness: !lambda 'return id(g_bright) / 100.0f;'
-                              - script.execute: ui_render
-                            else:
-                              - if:
-                                  condition: { lambda: 'return id(g_mode) == 24 || id(g_mode) == 25 || id(g_mode) == 26 || id(g_mode) == 27;' }
-                                  then:
-                                    - lambda: |-
-                                        if (id(g_mode) == 24) { if (id(g_blank_idx) > 0) id(g_blank_idx)--; }
-                                        else if (id(g_mode) == 27) { if (id(g_ss_idx) > 0) id(g_ss_idx)--; }
-                                        else if (id(g_mode) == 25) { id(g_night_from)--; if (id(g_night_from) < 0) id(g_night_from) = 23; }
-                                        else { id(g_night_to)--; if (id(g_night_to) < 0) id(g_night_to) = 23; }
-                                    - script.execute: ui_render
-                                  else:
-                                    - if:   # watchface picker: previous present face
-                                        condition: { lambda: 'return id(g_mode) == 33;' }
-                                        then:
-                                          - lambda: 'int n=id(g_wf_pick); for(int k=0;k<8;k++){ n=(n+7)%8; if(id(g_wf_present)[n]) break; } id(g_wf_pick)=n; id(g_watchface)=n;'
-                                          - script.execute: face_apply
-                                          - script.execute: facepick_render
-                                        else:
-                                          - if:   # volume only makes sense on the timer screen (alarm level)
-                                              condition: { lambda: 'return id(g_base) == 2;' }
-                                              then:
-                                                - media_player.volume_down:
-                                                    id: media_player_speaker
-                                                - script.execute: flash_volume
-                                                - script.execute: ring_vol_flash
-                                              else:
-                                                - if:   # CONTROLS: a tile is selected -> knob edits its hue
-                                                    condition: { lambda: 'return id(g_mode) == 10 && id(g_ctl_sel) >= 0;' }
-                                                    then:
-                                                      - lambda: |-
-                                                          int gi = id(g_ctl_page) * 4 + id(g_ctl_sel);
-                                                          if (gi >= 1 && gi <= 3) {   // the 3 cortinas: knob edits position, 5%/click
-                                                            float p = id(g_ctl_pos)[gi] - 5.0f;
-                                                            if (p < 0) p = 0;
-                                                            id(g_ctl_pos)[gi] = p;
-                                                          } else {
-                                                            float h = id(g_ctl_hue)[gi] - 6.0f;
-                                                            if (h < 0) h += 360.0f;
-                                                            id(g_ctl_hue)[gi] = h;
-                                                          }
-                                                          id(g_ctl_pending) = true;
-                                                      - script.execute: ctl_render
-                                                      - script.execute: ctl_commit
+                              - lambda: |-
+                                  int gi = id(g_ctl_page) * 4 + id(g_ctl_sel);
+                                  if (gi >= 1 && gi <= 3) {   // the 3 cortinas: knob edits position, 5%/click
+                                    float p = id(g_ctl_pos)[gi] - 5.0f;
+                                    if (p < 0) p = 0;
+                                    id(g_ctl_pos)[gi] = p;
+                                  } else {
+                                    float h = id(g_ctl_hue)[gi] - 6.0f;
+                                    if (h < 0) h += 360.0f;
+                                    id(g_ctl_hue)[gi] = h;
+                                  }
+                                  id(g_ctl_pending) = true;
+                              - script.execute: ctl_render
+                              - script.execute: ctl_commit
   - platform: gpio
     name: "Knob right"
     id: knob_right
@@ -1725,70 +1487,31 @@ binary_sensor:
                         - lambda: 'id(g_set_min)++; if (id(g_set_min) > 180) id(g_set_min) = 180;'
                         - script.execute: timer_render
                 else:
-                  - if:
-                      condition:
-                        lambda: 'return id(g_mode) == 5 || id(g_mode) == 11 || (id(g_mode) >= 12 && id(g_mode) <= 17) || id(g_mode) == 30;'
+                  - if:   # volume only makes sense on the timer screen (alarm level)
+                      condition: { lambda: 'return id(g_base) == 2;' }
                       then:
-                        - lambda: |-
-                            if (id(g_mode) == 11) { if (id(g_disp_idx) < 5) id(g_disp_idx)++; }
-                            else if (id(g_mode) == 5) { if (id(g_set_idx) < id(g_set_n) - 1) id(g_set_idx)++; }
-                            else if (id(g_mode) == 17) { if (id(g_wgrp_idx) < id(g_wgrp_n) - 1) id(g_wgrp_idx)++; }
-                            else if (id(g_mode) == 30) { if (id(g_wopt_idx) < id(g_wcur_n) - 1) id(g_wopt_idx)++; }
-                            else { int mx = (id(g_mode) == 15) ? 3 : (id(g_mode) == 16) ? 2 : (id(g_mode) == 12) ? 2 : 0; if (id(g_sub_idx) < mx) id(g_sub_idx)++; }
-                        - script.execute: ui_render
+                        - media_player.volume_up:
+                            id: media_player_speaker
+                        - script.execute: flash_volume
+                        - script.execute: ring_vol_flash
                       else:
-                        - if:
-                            condition:
-                              lambda: 'return id(g_mode) == 6;'
+                        - if:   # CONTROLS: a tile is selected -> knob edits its hue
+                            condition: { lambda: 'return id(g_mode) == 10 && id(g_ctl_sel) >= 0;' }
                             then:
-                              - lambda: 'id(g_bright) += 10; if (id(g_bright) > 100) id(g_bright) = 100;'
-                              - light.turn_on:
-                                  id: backlight_light
-                                  brightness: !lambda 'return id(g_bright) / 100.0f;'
-                              - script.execute: ui_render
-                            else:
-                              - if:
-                                  condition: { lambda: 'return id(g_mode) == 24 || id(g_mode) == 25 || id(g_mode) == 26 || id(g_mode) == 27;' }
-                                  then:
-                                    - lambda: |-
-                                        if (id(g_mode) == 24) { if (id(g_blank_idx) < 4) id(g_blank_idx)++; }
-                                        else if (id(g_mode) == 27) { if (id(g_ss_idx) < 4) id(g_ss_idx)++; }
-                                        else if (id(g_mode) == 25) { id(g_night_from)++; if (id(g_night_from) > 23) id(g_night_from) = 0; }
-                                        else { id(g_night_to)++; if (id(g_night_to) > 23) id(g_night_to) = 0; }
-                                    - script.execute: ui_render
-                                  else:
-                                    - if:   # watchface picker: next present face
-                                        condition: { lambda: 'return id(g_mode) == 33;' }
-                                        then:
-                                          - lambda: 'int n=id(g_wf_pick); for(int k=0;k<8;k++){ n=(n+1)%8; if(id(g_wf_present)[n]) break; } id(g_wf_pick)=n; id(g_watchface)=n;'
-                                          - script.execute: face_apply
-                                          - script.execute: facepick_render
-                                        else:
-                                          - if:   # volume only makes sense on the timer screen (alarm level)
-                                              condition: { lambda: 'return id(g_base) == 2;' }
-                                              then:
-                                                - media_player.volume_up:
-                                                    id: media_player_speaker
-                                                - script.execute: flash_volume
-                                                - script.execute: ring_vol_flash
-                                              else:
-                                                - if:   # CONTROLS: a tile is selected -> knob edits its hue
-                                                    condition: { lambda: 'return id(g_mode) == 10 && id(g_ctl_sel) >= 0;' }
-                                                    then:
-                                                      - lambda: |-
-                                                          int gi = id(g_ctl_page) * 4 + id(g_ctl_sel);
-                                                          if (gi >= 1 && gi <= 3) {   // the 3 cortinas: knob edits position, 5%/click
-                                                            float p = id(g_ctl_pos)[gi] + 5.0f;
-                                                            if (p > 100) p = 100;
-                                                            id(g_ctl_pos)[gi] = p;
-                                                          } else {
-                                                            float h = id(g_ctl_hue)[gi] + 6.0f;
-                                                            if (h >= 360.0f) h -= 360.0f;
-                                                            id(g_ctl_hue)[gi] = h;
-                                                          }
-                                                          id(g_ctl_pending) = true;
-                                                      - script.execute: ctl_render
-                                                      - script.execute: ctl_commit
+                              - lambda: |-
+                                  int gi = id(g_ctl_page) * 4 + id(g_ctl_sel);
+                                  if (gi >= 1 && gi <= 3) {   // the 3 cortinas: knob edits position, 5%/click
+                                    float p = id(g_ctl_pos)[gi] + 5.0f;
+                                    if (p > 100) p = 100;
+                                    id(g_ctl_pos)[gi] = p;
+                                  } else {
+                                    float h = id(g_ctl_hue)[gi] + 6.0f;
+                                    if (h >= 360.0f) h -= 360.0f;
+                                    id(g_ctl_hue)[gi] = h;
+                                  }
+                                  id(g_ctl_pending) = true;
+                              - script.execute: ctl_render
+                              - script.execute: ctl_commit
 
 ###############################################################################
 # DISPLAY (QSPI ST77916) + BACKLIGHT + TOUCH (CST816)
@@ -1899,8 +1622,9 @@ light:
             if (v > 1) v = 1;
             int lit = (int) roundf(v * n);
             for (int i = 0; i < n; i++) {
-              if (i < lit) it[i] = Color((uint8_t)(40 + 215 * v), (uint8_t)(200 * (1.0f - v)), 0);
-              else it[i] = Color(6, 6, 6);
+              int k = (i + ${ring_led_offset}) % n;   // ring_led_offset: keep the bar starting at the top when the screen is rotated
+              if (i < lit) it[k] = Color((uint8_t)(40 + 215 * v), (uint8_t)(200 * (1.0f - v)), 0);
+              else it[k] = Color(6, 6, 6);
             }
       - addressable_lambda:    # Alarm: pulsing red
           name: "Alarm"
@@ -1922,8 +1646,40 @@ light:
             // red from the start (like the on-screen timer ring); pause = dimmed
             uint8_t dim = id(g_timer_paused) ? 3 : 1;
             for (int i = 0; i < n; i++) {
-              it[i] = (i < lit) ? Color(255 / dim, 59 / dim, 48 / dim) : Color(0, 0, 0);
+              it[(i + ${ring_led_offset}) % n] = (i < lit) ? Color(255 / dim, 59 / dim, 48 / dim) : Color(0, 0, 0);
             }
+      # --- External reactions (g_ring_ext, set by screen packages - e.g. the 3D printer) ---
+      - addressable_lambda:    # Progress: LEDs fill with g_ring_ext_val; the next LED breathes. Paused = amber.
+          name: "ExtProgress"
+          update_interval: 60ms
+          lambda: |-
+            int n = it.size();
+            float v = id(g_ring_ext_val);
+            if (v < 0) v = 0;
+            if (v > 1) v = 1;
+            float fill = v * n;
+            int full = (int) floorf(fill);
+            bool paused = (id(g_ring_ext) == 4);
+            uint8_t r = paused ? 245 : 47, g = paused ? 184 : 230, b = paused ? 61 : 207;
+            float br = 0.35f + 0.65f * (0.5f + 0.5f * sinf(millis() / 260.0f));   // breathing head
+            for (int i = 0; i < n; i++) {
+              int k = (i + ${ring_led_offset}) % n;
+              if (i < full) it[k] = Color(r, g, b);
+              else if (i == full) it[k] = Color((uint8_t)(r * br * 0.6f), (uint8_t)(g * br * 0.6f), (uint8_t)(b * br * 0.6f));
+              else it[k] = Color(3, 6, 6);
+            }
+      - addressable_lambda:    # Done: slow green breathing over the whole ring
+          name: "ExtDone"
+          update_interval: 60ms
+          lambda: |-
+            float br = 0.25f + 0.75f * (0.5f + 0.5f * sinf(millis() / 450.0f));
+            it.all() = Color((uint8_t)(20 * br), (uint8_t)(220 * br), (uint8_t)(90 * br));
+      - addressable_lambda:    # Error: smooth red pulse (shown even with the screen off)
+          name: "ExtError"
+          update_interval: 50ms
+          lambda: |-
+            float br = 0.08f + 0.92f * (0.5f + 0.5f * sinf(millis() / 190.0f));
+            it.all() = Color((uint8_t)(255 * br), 0, 0);
 
 button:
   - platform: restart
@@ -1936,6 +1692,10 @@ touchscreen:
   interrupt_pin: GPIO7
   reset_pin: GPIO8
   display: main_display
+  transform:            # must match the display transform so touch + swipe directions follow the rotation
+    mirror_x: ${display_mirror_x}
+    mirror_y: ${display_mirror_y}
+    swap_xy: ${display_swap_xy}
   on_touch:
     - lambda: |-
         id(g_x0) = (int) touch.x;
@@ -2105,202 +1865,11 @@ touchscreen:
                     else:
                       - lambda: 'id(g_exit_anim) = 0; id(g_mode) = 0;'
                       - script.execute: ui_render
-    # === SETTINGS (list) === knob=scroll; tap=enter; right/hold=back
-    - if:
-        condition:
-          lambda: 'return id(g_mode0) == 5;'
-        then:
-          - if:   # tap -> enter the selected item
-              condition:
-                lambda: 'return id(g_gesture) == 0;'
-              then:
-                - lambda: 'id(g_mode) = id(g_set_items)[id(g_set_idx)]; id(g_disp_idx) = 0; id(g_sub_idx) = 0; id(g_wgrp_idx) = 0;'
-                - script.execute: ui_render
-          - if:   # back: swipe right / hold -> "to the right"
-              condition:
-                lambda: 'return id(g_gesture) == 3 || id(g_gesture) == 1;'
-              then:
-                - lambda: 'id(g_exit_anim) = 0; id(g_mode) = 0;'
-                - script.execute: ui_render
-          - if:   # swipe ↑ -> close "upward" (reverse of settings entering from the bottom)
-              condition:
-                lambda: 'return id(g_gesture) == 4;'
-              then:
-                - lambda: 'id(g_exit_anim) = 2; id(g_mode) = 0;'
-                - script.execute: ui_render
-    # === DISPLAY (11) === knob=scroll; tap=action; right/hold=back to settings
-    - if:
-        condition:
-          lambda: 'return id(g_mode0) == 11;'
-        then:
-          - if:   # tap -> action per the selected item
-              condition: { lambda: 'return id(g_gesture) == 0;' }
-              then:
-                - if: { condition: { lambda: 'return id(g_disp_idx) == 0;' }, then: [ lambda: 'id(g_mode) = 6;', script.execute: ui_render ] }
-                - if: { condition: { lambda: 'return id(g_disp_idx) == 1;' }, then: [ lambda: 'id(g_night) = !id(g_night);', script.execute: night_apply, script.execute: ui_render ] }
-                - if: { condition: { lambda: 'return id(g_disp_idx) == 2;' }, then: [ lambda: 'id(g_mode) = 25;', script.execute: ui_render ] }
-                - if: { condition: { lambda: 'return id(g_disp_idx) == 3;' }, then: [ lambda: 'id(g_mode) = 26;', script.execute: ui_render ] }
-                - if: { condition: { lambda: 'return id(g_disp_idx) == 4;' }, then: [ lambda: 'id(g_mode) = 24;', script.execute: ui_render ] }
-                - if: { condition: { lambda: 'return id(g_disp_idx) == 5;' }, then: [ lambda: 'id(g_mode) = 27;', script.execute: ui_render ] }
-          - if:   # back -> settings list
-              condition: { lambda: 'return id(g_gesture) == 3 || id(g_gesture) == 1;' }
-              then:
-                - lambda: 'id(g_mode) = 5;'
-                - script.execute: ui_render
-    # === HOME (12) === tap: 0=toggle weather widget, 1=toggle climate widget, 2=cycle watchface; right/hold=back
-    - if:
-        condition: { lambda: 'return id(g_mode0) == 12;' }
-        then:
-          - if: { condition: { lambda: 'return id(g_gesture) == 0 && id(g_sub_idx) == 0;' }, then: [ lambda: 'id(g_show_weather) = !id(g_show_weather);', script.execute: disp_apply, script.execute: ui_render ] }
-          - if: { condition: { lambda: 'return id(g_gesture) == 0 && id(g_sub_idx) == 1;' }, then: [ lambda: 'id(g_show_climate) = !id(g_show_climate);', script.execute: disp_apply, script.execute: ui_render ] }
-          - if:   # enter the live watchface picker (mode 33) on the home page
-              condition: { lambda: 'return id(g_gesture) == 0 && id(g_sub_idx) == 2;' }
-              then:
-                - lambda: 'id(g_wf_prev) = id(g_watchface); id(g_wf_pick) = id(g_watchface); id(g_mode) = 33;'
-                - script.execute: ui_render
-                - script.execute: face_apply
-                - script.execute: facepick_render
-          - if: { condition: { lambda: 'return id(g_gesture) == 3 || id(g_gesture) == 1;' }, then: [ lambda: 'id(g_mode) = 5;', script.execute: ui_render ] }
-    # === WATCHFACE PICKER (33) === knob switches faces live; tap = keep, swipe-right/hold = cancel (revert)
-    - if:
-        condition: { lambda: 'return id(g_mode0) == 33;' }
-        then:
-          - if:   # tap -> keep the previewed face (already applied + persisted), drop to home
-              condition: { lambda: 'return id(g_gesture) == 0;' }
-              then:
-                - lvgl.widget.hide: pick_bar
-                - script.execute: home_roller_build
-                - lambda: 'id(g_mode) = 0; id(g_exit_anim) = 0;'
-                - script.execute: ui_render
-          - if:   # swipe-right / hold -> cancel: restore the previous face
-              condition: { lambda: 'return id(g_gesture) == 3 || id(g_gesture) == 1;' }
-              then:
-                - lvgl.widget.hide: pick_bar
-                - lambda: 'id(g_watchface) = id(g_wf_prev);'
-                - script.execute: face_apply
-                - script.execute: home_roller_build
-                - lambda: 'id(g_mode) = 0; id(g_exit_anim) = 0;'
-                - script.execute: ui_render
-    # === WIDGETS (17) === list of per-screen groups; tap opens one; right/hold = back to settings
-    - if:
-        condition: { lambda: 'return id(g_mode0) == 17;' }
-        then:
-          - if:
-              condition: { lambda: 'return id(g_gesture) == 0 && id(g_wgrp_n) > 0;' }
-              then:
-                - lambda: |-
-                    int g = id(g_wgrp_idx);
-                    id(g_wcur_n) = 0;
-                    for (int o = 0; o < id(g_wopt_n); o++) if (id(g_wopt_group)[o] == g) id(g_wcur_opts)[id(g_wcur_n)++] = o;
-                    std::string s; for (int k = 0; k < id(g_wcur_n); k++) { if (k) s += "\n"; s += id(g_wopt_label)[id(g_wcur_opts)[k]]; }
-                    lv_roller_set_options(id(wopt_roller)->obj, s.c_str(), LV_ROLLER_MODE_NORMAL);
-                    id(g_wcur_name) = ""; { std::string gl = id(g_wgrp_labels); int idx = 0; size_t pp = 0; while (true) { size_t nl = gl.find('\n', pp); std::string tok = (nl == std::string::npos) ? gl.substr(pp) : gl.substr(pp, nl - pp); if (idx == g) { id(g_wcur_name) = tok; break; } if (nl == std::string::npos) break; pp = nl + 1; idx++; } }
-                    id(g_wopt_idx) = 0; id(g_mode) = 30;
-                - script.execute: ui_render
-          - if: { condition: { lambda: 'return id(g_gesture) == 3 || id(g_gesture) == 1;' }, then: [ lambda: 'id(g_mode) = 5;', script.execute: ui_render ] }
-    # === WIDGET OPTIONS (30) === tap: toggle / confirm action; right/hold = back to Widgets
-    - if:
-        condition: { lambda: 'return id(g_mode0) == 30;' }
-        then:
-          - if:
-              condition: { lambda: 'return id(g_gesture) == 0 && id(g_wcur_n) > 0;' }
-              then:
-                - if:
-                    condition: { lambda: 'return id(g_wopt_kind)[id(g_wcur_opts)[id(g_wopt_idx)]] == 0;' }
-                    then: [ lambda: 'int o = id(g_wcur_opts)[id(g_wopt_idx)]; if (id(g_wopt_ptr)[o]) *id(g_wopt_ptr)[o] = !*id(g_wopt_ptr)[o];', script.execute: ui_render ]
-                    else: [ lambda: 'id(g_mode) = 31;', script.execute: ui_render ]
-          - if: { condition: { lambda: 'return id(g_gesture) == 3 || id(g_gesture) == 1;' }, then: [ lambda: 'id(g_mode) = 17;', script.execute: ui_render ] }
-    # === CONFIRM (31) === generic action confirm; tap = YES (fire), right/hold = NO
-    - if:
-        condition: { lambda: 'return id(g_mode0) == 31;' }
-        then:
-          - if: { condition: { lambda: 'return id(g_gesture) == 0 && id(g_wcur_n) > 0;' }, then: [ lambda: 'int o = id(g_wcur_opts)[id(g_wopt_idx)]; if (id(g_wopt_ptr)[o]) *id(g_wopt_ptr)[o] = true; id(g_mode) = 30;', script.execute: ui_render ] }
-          - if: { condition: { lambda: 'return id(g_gesture) == 3 || id(g_gesture) == 1;' }, then: [ lambda: 'id(g_mode) = 30;', script.execute: ui_render ] }
-    # === SYSTEM (15) ===
-    - if:
-        condition: { lambda: 'return id(g_mode0) == 15;' }
-        then:
-          - if:
-              condition: { lambda: 'return id(g_gesture) == 0;' }
-              then:
-                - if: { condition: { lambda: 'return id(g_sub_idx) == 0;' }, then: [ lambda: 'id(g_mode) = 7;', script.execute: ui_render ] }
-                - if: { condition: { lambda: 'return id(g_sub_idx) == 1;' }, then: [ lambda: 'id(g_mode) = 23;', script.execute: ui_render ] }
-                - if: { condition: { lambda: 'return id(g_sub_idx) == 2;' }, then: [ lambda: 'id(g_mode) = 9;', script.execute: ui_render ] }
-                - if: { condition: { lambda: 'return id(g_sub_idx) == 3;' }, then: [ lambda: 'id(g_mode) = 22;', script.execute: ui_render ] }
-          - if: { condition: { lambda: 'return id(g_gesture) == 3 || id(g_gesture) == 1;' }, then: [ lambda: 'id(g_mode) = 5;', script.execute: ui_render ] }
-    # === RING (16) === tap: toggle the selected reaction; right/hold = back
-    - if:
-        condition: { lambda: 'return id(g_mode0) == 16;' }
-        then:
-          - if:
-              condition: { lambda: 'return id(g_gesture) == 0;' }
-              then:
-                - if: { condition: { lambda: 'return id(g_sub_idx) == 0;' }, then: [ lambda: 'id(g_ring_timer) = !id(g_ring_timer);', script.execute: ring_update, script.execute: ui_render ] }
-                - if: { condition: { lambda: 'return id(g_sub_idx) == 1;' }, then: [ lambda: 'id(g_ring_alarm) = !id(g_ring_alarm);', script.execute: ring_update, script.execute: ui_render ] }
-                - if: { condition: { lambda: 'return id(g_sub_idx) == 2;' }, then: [ lambda: 'id(g_ring_vol_en) = !id(g_ring_vol_en);', script.execute: ring_update, script.execute: ui_render ] }
-          - if: { condition: { lambda: 'return id(g_gesture) == 3 || id(g_gesture) == 1;' }, then: [ lambda: 'id(g_mode) = 5;', script.execute: ui_render ] }
-    # === RESTART confirm (9) === tap = YES (restart); right/hold = NO
-    - if:
-        condition:
-          lambda: 'return id(g_mode0) == 9;'
-        then:
-          - if:
-              condition: { lambda: 'return id(g_gesture) == 0;' }
-              then:
-                - button.press: btn_restart
-          - if:
-              condition: { lambda: 'return id(g_gesture) == 3 || id(g_gesture) == 1;' }
-              then:
-                - lambda: 'id(g_mode) = 5;'
-                - script.execute: ui_render
-    # === BRIGHTNESS (6) === any gesture = return to Display (we enter from there)
-    - if:
-        condition:
-          lambda: 'return id(g_mode0) == 6;'
-        then:
-          - if:
-              condition: { lambda: 'return id(g_gesture) >= 0;' }
-              then:
-                - lambda: 'id(g_mode) = 11;'
-                - script.execute: ui_render
-    # === SCREEN OFF (24) === any gesture = return to Display
-    - if:
-        condition: { lambda: 'return id(g_mode0) == 24;' }
-        then:
-          - if:
-              condition: { lambda: 'return id(g_gesture) >= 0;' }
-              then: [ lambda: 'id(g_mode) = 11;', script.execute: ui_render ]
-    # === NIGHT FROM/TO (25/26) === any gesture = return to Display
-    - if:
-        condition: { lambda: 'return id(g_mode0) == 25 || id(g_mode0) == 26;' }
-        then:
-          - if: { condition: { lambda: 'return id(g_gesture) >= 0;' }, then: [ lambda: 'id(g_mode) = 11;', script.execute: ui_render ] }
     # === BATTERY (23) === entered by swipe-down; any gesture = back to the carousel (slides up)
     - if:
         condition: { lambda: 'return id(g_mode0) == 23;' }
         then:
           - if: { condition: { lambda: 'return id(g_gesture) >= 0;' }, then: [ lambda: 'id(g_exit_anim) = 2; id(g_mode) = 0;', script.execute: ui_render ] }
-    # === FACTORY confirm (22) === tap=YES (reset+restart); right/hold=NO
-    - if:
-        condition: { lambda: 'return id(g_mode0) == 22;' }
-        then:
-          - if:
-              condition: { lambda: 'return id(g_gesture) == 0;' }
-              then:
-                - lambda: |-
-                    id(g_bright)=100; id(g_night)=false; id(g_show_weather)=false; id(g_show_climate)=false; id(g_watchface)=1; id(g_set_min)=5; id(g_night_from)=22; id(g_night_to)=7; id(g_blank_idx)=0; id(g_ss_idx)=1; id(g_factory_reset)=true;
-                - button.press: btn_restart
-          - if: { condition: { lambda: 'return id(g_gesture) == 3 || id(g_gesture) == 1;' }, then: [ lambda: 'id(g_mode) = 15;', script.execute: ui_render ] }
-    # === INFO (7) === any gesture = return to the settings list
-    - if:
-        condition:
-          lambda: 'return id(g_mode0) == 7;'
-        then:
-          - if:
-              condition: { lambda: 'return id(g_gesture) >= 0;' }
-              then:
-                - lambda: 'id(g_mode) = 5;'
-                - script.execute: ui_render
 
 display:
   - platform: qspi_dbi
@@ -2310,6 +1879,10 @@ display:
     spi_id: display_qspi
     color_order: rgb
     invert_colors: true
+    transform:          # hardware orientation (see display_* substitutions)
+      mirror_x: ${display_mirror_x}
+      mirror_y: ${display_mirror_y}
+      swap_xy: ${display_swap_xy}
     dimensions:
       height: 360
       width: 360
@@ -2585,9 +2158,6 @@ font:
       - "\U000f09df"
 
 text_sensor:
-  - platform: wifi_info     # IP for the Info screen (settings)
-    ip_address:
-      id: wifi_ip
   # Control-tile states -> tile colour (on = accent, off = dark)
   - platform: homeassistant
     id: st_tile1
@@ -2713,7 +2283,7 @@ interval:
           int secs[5] = {0, 15, 30, 60, 300};
           int bs = secs[id(g_blank_idx) % 5];
           if (bs > 0 && id(g_idle_ticks) * 2 >= bs) off = true;
-          bool exempt = id(g_timer_active) || id(g_mode) == 3 || id(g_mode) == 4;
+          bool exempt = id(g_timer_active) || id(g_mode) == 3 || id(g_mode) == 4 || id(g_keep_awake);
           if (exempt) off = false;
           id(g_want_off) = off;
           int ss = secs[id(g_ss_idx) % 5];
@@ -2993,56 +2563,6 @@ lvgl:
   # Always-on-top layer: assistant overlay (dim + frame + text)
   top_layer:
     widgets:
-      # Watchface picker overlay (shown only in pick mode 33) - last so it draws on top.
-      # A bottom sheet: rounded top, square bottom pushed BELOW the screen edge (y:24 puts the
-      # bottom + its corner radius off-display), so only the straight sides reach the edge.
-      - obj:
-          id: pick_bar
-          align: BOTTOM_MID
-          y: 24
-          width: 210
-          height: 96
-          radius: 24
-          bg_color: 0x0A0E16
-          bg_opa: 82%
-          border_width: 1
-          border_color: 0xF5B83D
-          border_opa: 35%
-          pad_all: 0
-          clickable: false
-          scrollable: false
-          hidden: true
-          widgets:
-            - label:   # left chevron (turn the knob)
-                id: pick_chevl
-                align: TOP_LEFT
-                x: 16
-                y: 16
-                text: "<"
-                text_font: font_sel
-                text_color: 0x55606E
-            - label:   # right chevron
-                id: pick_chevr
-                align: TOP_RIGHT
-                x: -16
-                y: 16
-                text: ">"
-                text_font: font_sel
-                text_color: 0x55606E
-            - label:   # face name (set by facepick_render)
-                id: pick_name
-                align: TOP_MID
-                y: 12
-                text: ""
-                text_font: font_sel
-                text_color: 0xFFFFFF
-            - label:   # subtle hint
-                id: pick_help
-                align: TOP_MID
-                y: 44
-                text: "Tap to keep"
-                text_font: font_artist
-                text_color: 0x6A7280
       # Volume overlay - on top_layer, so it shows on EVERY screen while turning
       - obj:
           id: vol_dim
@@ -3301,166 +2821,6 @@ lvgl:
             text_font: font_med
             text_color: 0x5FF0D9
             hidden: true
-        # Brightness bar - visible only in mode 6
-        - bar:
-            id: ui_bar
-            align: CENTER
-            y: 36
-            width: 180
-            height: 8
-            min_value: 0
-            max_value: 100
-            value: 100
-            hidden: true
-            indicator:
-              bg_color: 0xF5B83D
-        # "Display" submenu (mode 11): item roller + status label of the selected one
-        - roller:
-            id: disp_roller
-            align: CENTER
-            y: -14
-            width: 290
-            visible_row_count: 3
-            clickable: false
-            text_font: font_med
-            text_color: 0x9AA3B0
-            bg_opa: TRANSP
-            border_width: 0
-            selected:
-              text_color: 0x231803
-              bg_color: 0xF5B83D
-              bg_opa: COVER
-              radius: 14
-            options:
-              - "Brightness"
-              - "Night mode"
-              - "Night from"
-              - "Night to"
-              - "Screen auto-off"
-              - "Screensaver"
-            selected_index: 0
-            hidden: true
-        - label:   # only for "Brightness" (shows %); toggles use disp_switch
-            id: disp_lbl
-            align: CENTER
-            y: 92
-            text: ""
-            text_font: font_artist
-            text_color: 0x5FF0D9
-            hidden: true
-        - switch:  # visual switch state (clickable: false - tapping the screen toggles)
-            id: disp_switch
-            align: CENTER
-            y: 88
-            clickable: false
-            hidden: true
-        - roller:
-            id: home_roller
-            align: CENTER
-            y: -14
-            width: 290
-            visible_row_count: 3
-            clickable: false
-            text_font: font_med
-            text_color: 0x9AA3B0
-            bg_opa: TRANSP
-            border_width: 0
-            selected:
-              text_color: 0x231803
-              bg_color: 0xF5B83D
-              bg_opa: COVER
-              radius: 14
-            options:    # 3rd line is rebuilt at runtime to "Watchface: <name>" (home_roller_build)
-              - "Show weather"
-              - "Show climate"
-              - "Watchface"
-            selected_index: 0
-            hidden: true
-        - roller:
-            id: wid_roller
-            align: CENTER
-            y: -14
-            width: 290
-            visible_row_count: 3
-            clickable: false
-            text_font: font_med
-            text_color: 0x9AA3B0
-            bg_opa: TRANSP
-            border_width: 0
-            selected:
-              text_color: 0x231803
-              bg_color: 0xF5B83D
-              bg_opa: COVER
-              radius: 14
-            options:
-              - "..."
-            selected_index: 0
-            hidden: true
-        - roller:
-            id: wopt_roller
-            align: CENTER
-            y: -14
-            width: 290
-            visible_row_count: 3
-            clickable: false
-            text_font: font_med
-            text_color: 0x9AA3B0
-            bg_opa: TRANSP
-            border_width: 0
-            selected:
-              text_color: 0x231803
-              bg_color: 0xF5B83D
-              bg_opa: COVER
-              radius: 14
-            options:
-              - "..."
-            selected_index: 0
-            hidden: true
-        - roller:
-            id: sys_roller
-            align: CENTER
-            y: -14
-            width: 290
-            visible_row_count: 3
-            clickable: false
-            text_font: font_med
-            text_color: 0x9AA3B0
-            bg_opa: TRANSP
-            border_width: 0
-            selected:
-              text_color: 0x231803
-              bg_color: 0xF5B83D
-              bg_opa: COVER
-              radius: 14
-            options:
-              - "Info"
-              - "Battery"
-              - "Restart"
-              - "Factory reset"
-            selected_index: 0
-            hidden: true
-        - roller:
-            id: ring_roller
-            align: CENTER
-            y: -14
-            width: 290
-            visible_row_count: 3
-            clickable: false
-            text_font: font_med
-            text_color: 0x9AA3B0
-            bg_opa: TRANSP
-            border_width: 0
-            selected:
-              text_color: 0x231803
-              bg_color: 0xF5B83D
-              bg_opa: COVER
-              radius: 14
-            options:
-              - "Timer"
-              - "Alarm"
-              - "Volume"
-            selected_index: 0
-            hidden: true
         # ───────── Alarm screen (mode 4): red scrim + pulsing bell + TIME'S UP ─────────
         - obj:
             id: alarm_scrim
@@ -3499,49 +2859,6 @@ lvgl:
             text_font: font_artist
             text_color: 0xF0B4B4
             hidden: true
-    - id: page_settings
-      bg_color: 0x000000
-      widgets:
-        - obj:                       # header bar (amber)
-            id: ui_head_bg_s
-            align: TOP_MID
-            y: 0
-            width: 360
-            height: 46
-            radius: 0
-            border_width: 0
-            bg_color: 0xF5B83D
-            bg_opa: COVER
-        - label:
-            id: ui_head_s
-            align: TOP_MID
-            y: 15
-            text: "SETTINGS"
-            text_font: font_artist
-            text_color: 0x000000
-        # Settings list (mode 5) - animated roller; controlled by the knob (clickable: false)
-        - roller:
-            id: settings_roller
-            align: CENTER
-            y: 8
-            width: 260
-            visible_row_count: 5
-            clickable: false
-            text_font: font_med
-            text_color: 0x9AA3B0
-            bg_opa: TRANSP
-            border_width: 0
-            selected:
-              text_color: 0x231803
-              bg_color: 0xF5B83D
-              bg_opa: COVER
-              radius: 14
-            options:
-              - "Display"
-              - "Ring"
-              - "Assistant"
-              - "System"
-            selected_index: 0
     # --- TIMER page (left of the clock): ring + controls ---
     - id: page_timer
       bg_color: 0x000000

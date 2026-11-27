@@ -81,6 +81,11 @@ group/options), and one nav handler. It reads/writes only the shared core global
 - [x] verified on device (compiles; screens toggle from `files:`, order from `screen_order`,
       settings list adapts)
 - [x] merged to `main` (stable); `beta` is the active dev branch
+- [x] new Printer screen -> `base/screens/printer.yaml` (base id 13, `printer` in `screen_order`): read-only
+      Bambu Lab status from HA (progress arc, time left/ETA, layer, temps); auto-switch on start/finish/error,
+      finished view keeps the screen on (`g_keep_awake`), ring progress/done/error via `g_ring_ext`
+- [x] the on-device settings menu (swipe down) was removed - swipe down now opens the battery glance.
+      Screens may still register `g_wgrp_*` / `g_wopt_*` options (kept so they compile), but nothing renders them.
 
 ## Adding a new screen (recipe)
 
