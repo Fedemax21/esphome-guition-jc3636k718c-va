@@ -1323,21 +1323,21 @@ sensor:
     on_value:
       - lvgl.label.update:
           id: lbl_wx_val
-          text: !lambda 'char b[10]; snprintf(b, sizeof(b), "%d°", (int) roundf(x)); return std::string(b);'
+          text: !lambda 'if (std::isnan(x)) return std::string("--"); char b[10]; snprintf(b, sizeof(b), "%d°", (int) roundf(x)); return std::string(b);'
   - platform: homeassistant
     id: room_temp
     entity_id: ${room_temp_entity}
     on_value:
       - lvgl.label.update:
           id: lbl_ct_val
-          text: !lambda 'char b[12]; snprintf(b, sizeof(b), "%.1f°", x); return std::string(b);'
+          text: !lambda 'if (std::isnan(x)) return std::string("--"); char b[12]; snprintf(b, sizeof(b), "%.1f°", x); return std::string(b);'
   - platform: homeassistant
     id: room_hum
     entity_id: ${room_hum_entity}
     on_value:
       - lvgl.label.update:
           id: lbl_ch_val
-          text: !lambda 'char b[8]; snprintf(b, sizeof(b), "%d%%", (int) roundf(x)); return std::string(b);'
+          text: !lambda 'if (std::isnan(x)) return std::string("--"); char b[8]; snprintf(b, sizeof(b), "%d%%", (int) roundf(x)); return std::string(b);'
   # Battery: ADC on GPIO6 (BAT_ADC, ~10k/10k divider -> x2). PIN/RATIO to verify live.
   - platform: adc
     pin: GPIO6
