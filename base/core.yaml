@@ -527,6 +527,22 @@ globals:
     type: bool
     restore_value: no
     initial_value: 'false'
+  - id: g_usb          # true = running from the cable: the measured rail is above anything the battery can give
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: g_usb_cnt      # debounce for g_usb (0..6, one reading per second)
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: g_usb_prev
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: g_batt_raw     # last raw rail voltage, before the filters (diagnostics)
+    type: float
+    restore_value: no
+    initial_value: '0.0'
   - id: g_v_med        # last median VCC_OUT voltage (to detect rising = charging)
     type: float
     restore_value: no
@@ -1069,6 +1085,7 @@ script:
                   int m = id(g_mode);
                   if (m == 1) return std::string("Timer");
                   if (m == 2) { snprintf(b, sizeof(b), "%d min", id(g_set_min)); return std::string(b); }
+                  if (m == 23 && id(g_usb)) return std::string("Enchufado");
                   if (m == 23) { if (id(g_batt) < 0) return std::string("--"); snprintf(b, sizeof(b), "%d%%", id(g_batt)); return std::string(b); }
                   int s = id(g_timer_secs); if (s < 0) s = 0;
                   snprintf(b, sizeof(b), "%d:%02d", s / 60, s % 60);
@@ -1077,6 +1094,8 @@ script:
                 id: ui_sub
                 text: !lambda |-
                   if (id(g_mode) != 23) return std::string("");
+                  if (id(g_usb)) return std::string("El porcentaje se ve\nal desenchufarlo");
+                  if (std::isnan(id(batt_volt).state)) return std::string("Midiendo...");
                   char b[40]; snprintf(b, sizeof(b), "%.2f V\n%s", id(batt_volt).state, id(g_charging) ? "Cargando" : "En batería");
                   return std::string(b);
             - lvgl.label.update:
@@ -1355,8 +1374,16 @@ sensor:
                                  # -> cuts ripple from the ETA6003 converter (no capacitor on BAT_ADC)
     filters:
       - multiply: 2.0
-      # Reject values physically impossible for Li-ion (that's switching ripple, not voltage):
-      - lambda: 'return (x >= 3.20f && x <= 4.30f) ? x : NAN;'
+      # This pin measures the SYSTEM rail, not the cell. On battery both are the same; on the cable the
+      # charger holds the rail above 4.30 V, so there is no battery reading at all while plugged in.
+      # Sustained > 4.30 V = plugged in (g_usb); a stray one on battery is just switching ripple.
+      - lambda: |-
+          id(g_batt_raw) = x;
+          int &c = id(g_usb_cnt);
+          if (x > 4.30f) { if (c < 6) c++; } else if (c > 0) c--;
+          if (c >= 5) id(g_usb) = true;
+          else if (c <= 1) id(g_usb) = false;
+          return (!id(g_usb) && x >= 3.20f && x <= 4.30f) ? x : NAN;
       # On the cleaned signal: moving average, output every ~10 s
       - sliding_window_moving_average:
           window_size: 20
@@ -1365,6 +1392,7 @@ sensor:
     on_value:
       - lambda: |-
           // x = VCC_OUT (median, after ×2) = system rail ≈ battery voltage UNDER load.
+          if (std::isnan(x)) return;     // plugged in / no valid reading: keep the last % (NaN used to end up as 0%)
           float v = x;
           // Voltage→% curve CALIBRATED on a real discharge (under load):
           // start ~4.10 (≈90%), nearly linear drop, brownout ~3.20 V. Range 3.20-4.15.
@@ -1392,15 +1420,6 @@ sensor:
           // toast only on a real transition: not on the first sample after boot, not under the splash
           if (id(g_charging) != was_charging && prev > 0.1f && !id(g_boot)) id(g_batt_chg_changed) = true;
       - script.execute: batt_render
-      - if:   # brief "Cargando" / "En batería" toast on a plug/unplug transition (auto-hides)
-          condition: { lambda: 'return id(g_batt_chg_changed);' }
-          then:
-            - lambda: 'id(g_batt_chg_changed) = false;'
-            - lvgl.label.update:
-                id: batt_toast_text
-                text: !lambda 'return id(g_charging) ? std::string("Cargando") : std::string("En batería");'
-                text_color: !lambda 'return id(g_charging) ? lv_color_hex(0x35C759) : lv_color_hex(0x9FC7BE);'
-            - script.execute: batt_toast
 
 # Push-to-talk: screen TAP (handled in touchscreen: on_release). Swipe = next/prev.
 # Eventually the wake word (micro_wake_word) will be better.
@@ -2323,6 +2342,30 @@ interval:
       # g_tz_posix was resolved at boot (from the `timezone` substitution, or the time component);
       # re-assert it every tick so a stray UTC reset can't stick. (No-op once it is correct.)
       - lambda: 'if (!id(g_tz_posix).empty()) { setenv("TZ", id(g_tz_posix).c_str(), 1); tzset(); }'
+      # Cable plugged / unplugged (g_usb comes from the ADC filter)
+      - lambda: |-
+          if (id(g_usb) != id(g_usb_prev)) {
+            id(g_usb_prev) = id(g_usb);
+            if (id(g_charging) != id(g_usb)) {
+              id(g_charging) = id(g_usb);
+              if (!id(g_boot) && millis() > 20000) id(g_batt_chg_changed) = true;   // not for the state found at boot
+            }
+            id(g_v_med) = 0.0f;          // don't compare the next battery reading with one from before
+          }
+          static int k = 0;
+          if (++k % 60 == 15) ESP_LOGI("batt", "rail %.2f V, plugged=%d, battery %d%%", id(g_batt_raw), (int) id(g_usb), id(g_batt));
+      - if:   # brief "Cargando" / "En batería" toast on a plug/unplug transition (auto-hides)
+          condition: { lambda: 'return id(g_batt_chg_changed);' }
+          then:
+            - lambda: 'id(g_batt_chg_changed) = false;'
+            - lvgl.label.update:
+                id: batt_toast_text
+                text: !lambda 'return id(g_charging) ? std::string("Cargando") : std::string("En batería");'
+                text_color: !lambda 'return id(g_charging) ? lv_color_hex(0x35C759) : lv_color_hex(0x9FC7BE);'
+            - script.execute: batt_toast
+      - if:   # battery glance open: keep it live
+          condition: { lambda: 'return id(g_mode) == 23;' }
+          then: [ script.execute: ui_render ]
       # Battery: while charging - "filling" animation; when full (≥99%) - static full icon.
       - lambda: 'if (id(g_charging)) id(g_chg_anim) = (id(g_chg_anim) + 1) % 5;'
       - script.execute: batt_render
@@ -2390,178 +2433,236 @@ interval:
 
 # Screensaver frames (idle GIF, converted to a PNG sequence - ESPHome doesn't decode .gif directly).
 image:
-  - id: img_ss0
+  - platform: file
+    id: img_ss0
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan0.png"
     type: RGB565
-  - id: img_ss1
+  - platform: file
+    id: img_ss1
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan1.png"
     type: RGB565
-  - id: img_ss2
+  - platform: file
+    id: img_ss2
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan2.png"
     type: RGB565
-  - id: img_ss3
+  - platform: file
+    id: img_ss3
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan3.png"
     type: RGB565
-  - id: img_ss4
+  - platform: file
+    id: img_ss4
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan4.png"
     type: RGB565
-  - id: img_ss5
+  - platform: file
+    id: img_ss5
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan5.png"
     type: RGB565
-  - id: img_ss6
+  - platform: file
+    id: img_ss6
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan6.png"
     type: RGB565
-  - id: img_ss7
+  - platform: file
+    id: img_ss7
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan7.png"
     type: RGB565
-  - id: img_ss8
+  - platform: file
+    id: img_ss8
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan8.png"
     type: RGB565
-  - id: img_ss9
+  - platform: file
+    id: img_ss9
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan9.png"
     type: RGB565
-  - id: img_ss10
+  - platform: file
+    id: img_ss10
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan10.png"
     type: RGB565
-  - id: img_ss11
+  - platform: file
+    id: img_ss11
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan11.png"
     type: RGB565
-  - id: img_ss12
+  - platform: file
+    id: img_ss12
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan12.png"
     type: RGB565
-  - id: img_ss13
+  - platform: file
+    id: img_ss13
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan13.png"
     type: RGB565
-  - id: img_ss14
+  - platform: file
+    id: img_ss14
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan14.png"
     type: RGB565
-  - id: img_ss15
+  - platform: file
+    id: img_ss15
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan15.png"
     type: RGB565
-  - id: img_ss16
+  - platform: file
+    id: img_ss16
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan16.png"
     type: RGB565
-  - id: img_ss17
+  - platform: file
+    id: img_ss17
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan17.png"
     type: RGB565
-  - id: img_ss18
+  - platform: file
+    id: img_ss18
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan18.png"
     type: RGB565
-  - id: img_ss19
+  - platform: file
+    id: img_ss19
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan19.png"
     type: RGB565
-  - id: img_ss20
+  - platform: file
+    id: img_ss20
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan20.png"
     type: RGB565
-  - id: img_ss21
+  - platform: file
+    id: img_ss21
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan21.png"
     type: RGB565
-  - id: img_ss22
+  - platform: file
+    id: img_ss22
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan22.png"
     type: RGB565
-  - id: img_ss23
+  - platform: file
+    id: img_ss23
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan23.png"
     type: RGB565
-  - id: img_ss24
+  - platform: file
+    id: img_ss24
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan24.png"
     type: RGB565
-  - id: img_ss25
+  - platform: file
+    id: img_ss25
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan25.png"
     type: RGB565
-  - id: img_ss26
+  - platform: file
+    id: img_ss26
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan26.png"
     type: RGB565
-  - id: img_ss27
+  - platform: file
+    id: img_ss27
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan27.png"
     type: RGB565
-  - id: img_ss28
+  - platform: file
+    id: img_ss28
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan28.png"
     type: RGB565
-  - id: img_ss29
+  - platform: file
+    id: img_ss29
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan29.png"
     type: RGB565
-  - id: img_ss30
+  - platform: file
+    id: img_ss30
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan30.png"
     type: RGB565
-  - id: img_ss31
+  - platform: file
+    id: img_ss31
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan31.png"
     type: RGB565
-  - id: img_ss32
+  - platform: file
+    id: img_ss32
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan32.png"
     type: RGB565
-  - id: img_ss33
+  - platform: file
+    id: img_ss33
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan33.png"
     type: RGB565
-  - id: img_ss34
+  - platform: file
+    id: img_ss34
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan34.png"
     type: RGB565
-  - id: img_ss35
+  - platform: file
+    id: img_ss35
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan35.png"
     type: RGB565
-  - id: img_ss36
+  - platform: file
+    id: img_ss36
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan36.png"
     type: RGB565
-  - id: img_ss37
+  - platform: file
+    id: img_ss37
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan37.png"
     type: RGB565
-  - id: img_ss38
+  - platform: file
+    id: img_ss38
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan38.png"
     type: RGB565
-  - id: img_ss39
+  - platform: file
+    id: img_ss39
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan39.png"
     type: RGB565
-  - id: img_ss40
+  - platform: file
+    id: img_ss40
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan40.png"
     type: RGB565
-  - id: img_ss41
+  - platform: file
+    id: img_ss41
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan41.png"
     type: RGB565
-  - id: img_ss42
+  - platform: file
+    id: img_ss42
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan42.png"
     type: RGB565
-  - id: img_ss43
+  - platform: file
+    id: img_ss43
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan43.png"
     type: RGB565
-  - id: img_ss44
+  - platform: file
+    id: img_ss44
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan44.png"
     type: RGB565
-  - id: img_ss45
+  - platform: file
+    id: img_ss45
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan45.png"
     type: RGB565
-  - id: img_ss46
+  - platform: file
+    id: img_ss46
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan46.png"
     type: RGB565
-  - id: img_ss47
+  - platform: file
+    id: img_ss47
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan47.png"
     type: RGB565
-  - id: img_ss48
+  - platform: file
+    id: img_ss48
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan48.png"
     type: RGB565
-  - id: img_ss49
+  - platform: file
+    id: img_ss49
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan49.png"
     type: RGB565
-  - id: img_ss50
+  - platform: file
+    id: img_ss50
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan50.png"
     type: RGB565
-  - id: img_ss51
+  - platform: file
+    id: img_ss51
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan51.png"
     type: RGB565
-  - id: img_ss52
+  - platform: file
+    id: img_ss52
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan52.png"
     type: RGB565
-  - id: img_ss53
+  - platform: file
+    id: img_ss53
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan53.png"
     type: RGB565
-  - id: img_ss54
+  - platform: file
+    id: img_ss54
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan54.png"
     type: RGB565
-  - id: img_ss55
+  - platform: file
+    id: img_ss55
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan55.png"
     type: RGB565
-  - id: img_ss56
+  - platform: file
+    id: img_ss56
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan56.png"
     type: RGB565
-  - id: img_ss57
+  - platform: file
+    id: img_ss57
     file: "https://raw.githubusercontent.com/Fedemax21/esphome-guition-jc3636k718c-va/main/assets/sprites/screensaver/sharingan57.png"
     type: RGB565
 

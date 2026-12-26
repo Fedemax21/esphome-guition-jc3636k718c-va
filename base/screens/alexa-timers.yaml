@@ -1,7 +1,7 @@
 # Alexa timers - one carousel screen per active Alexa timer (base ids 14-18, up to 5).
 #
 # Read-only: timers are created, paused and cancelled by voice on the Echo. The screens appear right
-# after the clock while a timer exists and disappear when it ends or is cancelled, so there is no
+# after the printer (or after the clock if there is no printer screen) while a timer exists and disappear when it ends or is cancelled, so there is no
 # entry for them in screen_order.
 #
 #   Running   -> name, countdown, arc that empties, end time, which Echo it is on.
@@ -177,12 +177,13 @@ script:
             if (v[i].st == 3) done = true;
           }
 
-          // 5) carousel: ids 14.. right after the clock, one per timer
+          // 5) carousel: ids 14.. right after the printer (13) - or after the clock if it isn't there
           if (n != id(g_al_n)) {
             int w = 0;
             for (int i = 0; i < id(g_order_n); i++) if (id(g_order)[i] < 14) id(g_order)[w++] = id(g_order)[i];
             int at = 0;
             for (int i = 0; i < w; i++) if (id(g_order)[i] == 0) at = i + 1;
+            for (int i = 0; i < w; i++) if (id(g_order)[i] == 13) at = i + 1;
             for (int i = w - 1; i >= at; i--) id(g_order)[i + n] = id(g_order)[i];
             for (int i = 0; i < n; i++) id(g_order)[at + i] = 14 + i;
             id(g_order_n) = w + n;
