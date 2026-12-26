@@ -153,7 +153,7 @@ script:
           }
           id(g_pr_view) = v;
           id(g_pr_ev) = ev;
-          id(g_keep_awake) = id(g_pr_hold) > 0;
+          id(g_keep_awake) = (id(g_keep_awake) & ~1) | (id(g_pr_hold) > 0 ? 1 : 0);   // bit 1 = ours
       - if:   # finished -> wake the screen first, then jump here
           condition: { lambda: 'return id(g_pr_ev) == 2;' }
           then: [ script.execute: pr_wake ]
@@ -454,10 +454,11 @@ interval:
     then:
       - lambda: |-
           if (id(g_pr_hold) > 0) {
-            if (id(g_base) != 13 || id(g_mode) != 0) id(g_pr_hold) = 0;
+            if (id(g_keep_awake) & ~1) {}                  // another screen's alert is on top: freeze the hold
+            else if (id(g_base) != 13 || id(g_mode) != 0) id(g_pr_hold) = 0;
             else id(g_pr_hold)--;
           }
-          id(g_keep_awake) = id(g_pr_hold) > 0;
+          id(g_keep_awake) = (id(g_keep_awake) & ~1) | (id(g_pr_hold) > 0 ? 1 : 0);
           id(g_pr_tick)++;
       - if:
           condition: { lambda: 'return id(g_base) == 13 && id(g_pr_tick) % 30 == 0;' }

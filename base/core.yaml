@@ -634,8 +634,8 @@ globals:
     initial_value: 'true'
 
   # --- Modular carousel contract: shared globals so the core never names a screen's symbols ---
-  - id: g_order
-    type: int[16]
+  - id: g_order          # room for the static screens + ids 14-18, which the Alexa timers screen adds/removes at runtime
+    type: int[24]
     restore_value: no
   - id: g_order_n
     type: int
@@ -658,14 +658,18 @@ globals:
     restore_value: no
     initial_value: '0'
   # Generic hooks for screen packages (the core never names a screen's symbols):
-  - id: g_keep_awake     # true = a screen wants the display kept on (no auto-off / screensaver)
-    type: bool
+  - id: g_keep_awake     # bitmask, != 0 = keep the display on (no auto-off / screensaver). Each screen owns one bit: 1=printer 2=Alexa timers
+    type: int
     restore_value: no
-    initial_value: 'false'
+    initial_value: '0'
   - id: g_ring_ext       # external ring reaction: 0=none 1=progress 2=done 3=error 4=progress(paused)
     type: int
     restore_value: no
     initial_value: '0'
+  - id: g_ring_alert     # external short alert on the ring (blue pulse), e.g. an Alexa timer just finished
+    type: bool
+    restore_value: no
+    initial_value: 'false'
   - id: g_ring_ext_val   # 0..1 fill for the progress reaction
     type: float
     restore_value: no
@@ -1145,6 +1149,7 @@ script:
       - lambda: |-
           int desired;
           if (id(g_mode) == 4 && id(g_ring_alarm)) desired = 1;                     // alarm
+          else if (id(g_ring_alert)) desired = 9;                                  // external short alert (Alexa timer finished)
           else if (id(g_ring_ext) == 3) desired = 6;                               // external error (e.g. printer) - even with the screen off
           else if (id(g_vol_show) && id(g_ring_vol_en)) desired = 5;               // volume (briefly, ~2 s)
           else if (id(g_timer_active) && id(g_ring_timer)) desired = 3;            // timer
@@ -1166,6 +1171,7 @@ script:
           else if (desired == 6)  eff = "ExtError";
           else if (desired == 7)  eff = "ExtProgress";
           else if (desired == 8)  eff = "ExtDone";
+          else if (desired == 9)  eff = "ExtAlert";
           else if (desired == 5)  eff = "Volume";
           else if (desired == 3)  eff = "Timer";
           if (eff != nullptr) {
@@ -1680,6 +1686,12 @@ light:
           lambda: |-
             float br = 0.08f + 0.92f * (0.5f + 0.5f * sinf(millis() / 190.0f));
             it.all() = Color((uint8_t)(255 * br), 0, 0);
+      - addressable_lambda:    # Short alert: blue pulse (an Alexa timer finished)
+          name: "ExtAlert"
+          update_interval: 50ms
+          lambda: |-
+            float br = 0.08f + 0.92f * (0.5f + 0.5f * sinf(millis() / 160.0f));
+            it.all() = Color(0, (uint8_t)(110 * br), (uint8_t)(255 * br));
 
 button:
   - platform: restart
@@ -2283,7 +2295,7 @@ interval:
           int secs[5] = {0, 15, 30, 60, 300};
           int bs = secs[id(g_blank_idx) % 5];
           if (bs > 0 && id(g_idle_ticks) * 2 >= bs) off = true;
-          bool exempt = id(g_timer_active) || id(g_mode) == 3 || id(g_mode) == 4 || id(g_keep_awake);
+          bool exempt = id(g_timer_active) || id(g_mode) == 3 || id(g_mode) == 4 || id(g_keep_awake) != 0;
           if (exempt) off = false;
           id(g_want_off) = off;
           int ss = secs[id(g_ss_idx) % 5];

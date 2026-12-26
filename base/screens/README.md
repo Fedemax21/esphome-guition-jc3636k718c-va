@@ -84,6 +84,10 @@ group/options), and one nav handler. It reads/writes only the shared core global
 - [x] new Printer screen -> `base/screens/printer.yaml` (base id 13, `printer` in `screen_order`): read-only
       Bambu Lab status from HA (progress arc, time left/ETA, layer, temps); auto-switch on start/finish/error,
       finished view keeps the screen on (`g_keep_awake`), ring progress/done/error via `g_ring_ext`
+- [x] new Alexa timers screens -> `base/screens/alexa-timers.yaml` (base ids 14-18, one per active timer, NOT in
+      `screen_order`: they are inserted after the clock at runtime by editing `g_order`). Needs the HA template helper
+      `sensor.knob_alexa_timers`; the format is documented at the top of the file. `g_keep_awake` is now a bitmask (one
+      bit per screen) and `g_ring_alert` is a short blue ring alert.
 - [x] the on-device settings menu (swipe down) was removed - swipe down now opens the battery glance.
       Screens may still register `g_wgrp_*` / `g_wopt_*` options (kept so they compile), but nothing renders them.
 
